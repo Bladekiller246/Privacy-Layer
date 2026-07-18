@@ -12,7 +12,6 @@ import { canonicalize, type Json } from "../crypto/canonicalize.js";
 import { sha256 } from "../crypto/hash.js";
 import { concatBytes, base58btcEncode, base58btcDecode, utf8 } from "../crypto/encoding.js";
 import { ed25519Sign, ed25519Verify } from "../crypto/ed25519.js";
-import { decodeDidKey } from "../did/didKey.js";
 import type { DataIntegrityProof } from "./types.js";
 
 export const CRYPTOSUITE_EDDSA = "eddsa-jcs-2022";
@@ -64,14 +63,20 @@ export interface VerifyProofResult {
 }
 
 /**
- * Verify a Data Integrity proof. The verification key is derived from the
- * proof's verificationMethod when it is a did:key; otherwise the caller must
- * supply the resolved raw public key.
+ * Verify a Data Integrity proof against a caller-supplied verification key.
+ *
+ * SECURITY: `publicKey` MUST be resolved from the identity the caller
+ * independently trusts — a credential's `issuer`, a presentation's `holder` —
+ * and NEVER from the proof's own `verificationMethod`. A signature that vouches
+ * for its own key proves nothing (an attacker just signs with a key they own).
+ * This primitive only checks that `publicKey` signed the canonicalized document
+ * + proof configuration; binding that key to a trusted identity is the caller's
+ * responsibility (see `verifyCredential` / `verifyPresentationBinding`).
  */
 export function verifyProof(
   document: Record<string, Json>,
   proof: DataIntegrityProof,
-  resolvedPublicKey?: Uint8Array,
+  publicKey: Uint8Array,
 ): VerifyProofResult {
   if (proof.type !== "DataIntegrityProof") {
     return { verified: false, reason: "unsupported proof type" };
@@ -81,13 +86,6 @@ export function verifyProof(
   }
   if (!proof.proofValue.startsWith("z")) {
     return { verified: false, reason: "proofValue must be z-base58btc multibase" };
-  }
-
-  let publicKey: Uint8Array;
-  try {
-    publicKey = resolvedPublicKey ?? decodeDidKey(proof.verificationMethod);
-  } catch (e) {
-    return { verified: false, reason: `cannot resolve verification key: ${(e as Error).message}` };
   }
 
   const signature = base58btcDecode(proof.proofValue.slice(1));

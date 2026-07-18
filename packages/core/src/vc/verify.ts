@@ -5,6 +5,7 @@
  */
 import type { Json } from "../crypto/canonicalize.js";
 import { verifyProof } from "./dataIntegrity.js";
+import { decodeDidKey } from "../did/didKey.js";
 import type { VerifiableCredential } from "./types.js";
 
 export interface VerifyCredentialResult {
@@ -34,12 +35,38 @@ export function verifyCredential(
     return { verified: false, reason: "credential expired (validUntil)" };
   }
 
+  // Bind the signature to the credential's ISSUER — not to whatever key the
+  // proof names. The verificationMethod must be controlled by the issuer, and
+  // for did:key issuers (whose key IS their DID) the verification key is derived
+  // from `issuer`. Without this, a forger could re-sign arbitrary claims with
+  // their own key while naming a trusted issuer DID (self-vouching proof).
+  const vmController = proof.verificationMethod.split("#")[0];
+  if (vmController !== credential.issuer) {
+    return {
+      verified: false,
+      reason: "proof verificationMethod is not controlled by the credential issuer",
+    };
+  }
+
+  let issuerKey: Uint8Array;
+  if (options.issuerPublicKey) {
+    // Resolved out-of-band by the caller (e.g. did:web / did:webvh issuers).
+    issuerKey = options.issuerPublicKey;
+  } else if (credential.issuer.startsWith("did:key:z")) {
+    try {
+      issuerKey = decodeDidKey(credential.issuer);
+    } catch (e) {
+      return { verified: false, reason: `cannot resolve issuer key: ${(e as Error).message}` };
+    }
+  } else {
+    return {
+      verified: false,
+      reason: "issuer key unavailable (supply issuerPublicKey for non-did:key issuers)",
+    };
+  }
+
   const { proof: _omit, ...document } = credential;
   void _omit;
-  const result = verifyProof(
-    document as unknown as Record<string, Json>,
-    proof,
-    options.issuerPublicKey,
-  );
+  const result = verifyProof(document as unknown as Record<string, Json>, proof, issuerKey);
   return result.verified ? { verified: true } : { verified: false, reason: result.reason };
 }

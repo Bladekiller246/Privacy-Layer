@@ -17,6 +17,7 @@ import {
   buildPresentation,
   createConsentReceipt,
   receiptLogLeafHex,
+  verifyPresentationRequest,
   type HolderKey,
   type IssuedCredential,
   type VerifiableCredential,
@@ -87,6 +88,15 @@ export class Wallet {
    * bind to the request nonce+audience, and mint a consent receipt.
    */
   respondToRequest(request: PresentationRequest, purpose = request.purpose): PresentationResponse {
+    // Authenticate the request BEFORE disclosing anything: its Ed25519 proof
+    // must verify against the verifier DID it claims. This rejects tampered
+    // requests (swapped claims/audience/purpose) and impersonated verifiers, so
+    // the wallet never leaks claims or signs a consent receipt off a forgery.
+    const authentic = verifyPresentationRequest(request);
+    if (!authentic.verified) {
+      throw new Error(`refusing to respond to an unauthenticated presentation request: ${authentic.reason}`);
+    }
+
     const rel = this.relationshipFor(request.verifier);
     const wantedClaims = request.requested.filter((r) => !r.predicate).map((r) => r.claim);
 
