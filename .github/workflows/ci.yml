@@ -49,7 +49,7 @@ jobs:
       - run: forge build
       - run: forge test -vvv
       - name: Slither static analysis
-        uses: crytic/slither-action@v0
+        uses: crytic/slither-action@v0.4.2
         continue-on-error: true
         with:
           target: packages/contracts
