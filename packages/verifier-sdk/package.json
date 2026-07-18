@@ -1,0 +1,21 @@
+{
+  "name": "@privacylayer/verifier-sdk",
+  "version": "0.1.0",
+  "description": "Drop-in verifier SDK: build an OpenID4VP presentation request (data-minimized, purpose-per-claim), verify the returned presentation, check issuer trust registry + credential status. ~10 lines to integrate.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@privacylayer/core": "*"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  }
+}

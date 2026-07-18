@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-native"
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "comment": "The RN UI in app/ typechecks in the Expo toolchain (it needs react-native types). CI typechecks the pure logic in src/ + test/."
+}

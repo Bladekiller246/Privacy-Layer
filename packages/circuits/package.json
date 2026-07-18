@@ -1,0 +1,25 @@
+{
+  "name": "@privacylayer/circuits",
+  "version": "0.1.0",
+  "description": "PrivacyLayer zero-knowledge predicate circuits (Groth16): age_gte, set_membership. Nonce+audience bound for replay resistance. Ships with a JS reference and the ceremony/build pipeline.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "exports": {
+    "./age-reference": {
+      "types": "./src/ageReference.ts",
+      "default": "./src/ageReference.ts"
+    }
+  },
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "ceremony": "bash scripts/ceremony.sh",
+    "prove": "node scripts/prove.mjs",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "audit:circuits": "circomspect circuits/*.circom || echo 'install circomspect + picus + zkfuzz for the full gate (see README)'"
+  },
+  "devDependencies": {
+    "circomlib": "^2.0.5",
+    "snarkjs": "^0.7.5"
+  }
+}

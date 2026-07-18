@@ -1,0 +1,19 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+# Anchor stores only 32-byte commitments; no via-ir needed.
+
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+
+# Deploy targets: Amoy (test) and Polygon PoS (prod). Mumbai is dead (April 2024).
+[rpc_endpoints]
+amoy = "${AMOY_RPC_URL}"
+polygon = "${POLYGON_RPC_URL}"

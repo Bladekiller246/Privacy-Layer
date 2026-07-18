@@ -1,0 +1,29 @@
+{
+  "name": "@privacylayer/issuer-service",
+  "version": "0.1.0",
+  "description": "Issuer service: OpenID4VCI-style credential issuance (VC 2.0 + selective disclosure), status-list publishing, revocation. Signing key is HSM/KMS-backed in production.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "src/server.ts",
+  "exports": {
+    "./issuer": {
+      "types": "./src/issuer.ts",
+      "default": "./src/issuer.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    }
+  },
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts"
+  }
+}

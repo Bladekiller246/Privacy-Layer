@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  createHolderKey,
+  issueCredential,
+  buildPresentationRequestForTest,
+} from "./helpers.js";
+import { verifyPresentation } from "@privacylayer/verifier-sdk";
+import { Wallet } from "../src/walletCore.js";
+
+test("wallet issues pairwise DIDs per counterparty (no correlation)", () => {
+  const wallet = new Wallet();
+  const didA = wallet.didFor("did:key:zVerifierA");
+  const didB = wallet.didFor("did:key:zVerifierB");
+  assert.notEqual(didA, didB);
+  // stable per counterparty
+  assert.equal(wallet.didFor("did:key:zVerifierA"), didA);
+});
+
+test("wallet responds to a request revealing only requested claims + full verify", () => {
+  const issuer = createHolderKey();
+  const verifier = createHolderKey();
+  const wallet = new Wallet();
+
+  const holderDidForIssuer = wallet.didFor(issuer.did);
+  const issued = issueCredential({
+    issuerDid: issuer.did,
+    issuerSeed: issuer.keyPair.secretKey,
+    issuerVerificationMethod: issuer.verificationMethod,
+    holderDid: holderDidForIssuer,
+    types: ["UniversityDegreeCredential"],
+    claims: { degree: "B.Tech", gpa: 9.1, name: "Ravi" },
+  });
+  wallet.storeCredential(issued, holderDidForIssuer);
+
+  const request = buildPresentationRequestForTest(verifier, ["degree"]);
+  const response = wallet.respondToRequest(request);
+
+  // The consent receipt is present and hashes to a blinded leaf.
+  assert.match(response.receiptLogLeafHex, /^[0-9a-f]{64}$/);
+
+  const result = verifyPresentation(response.disclosed, request);
+  assert.equal(result.verified, true, result.reason);
+  assert.deepEqual(Object.keys(result.claims), ["degree"]);
+  assert.equal(result.claims.degree, "B.Tech");
+});
+
+test("wallet refuses a request it cannot satisfy", () => {
+  const verifier = createHolderKey();
+  const wallet = new Wallet();
+  const request = buildPresentationRequestForTest(verifier, ["passportNumber"]);
+  assert.throws(() => wallet.respondToRequest(request), /no credential/);
+});
+
+test("age proof witness satisfies dobDays <= cutoffDays when of age", () => {
+  const verifier = createHolderKey();
+  const wallet = new Wallet();
+  const request = buildPresentationRequestForTest(verifier, ["age_gte_18"], true);
+  const today = new Date(Date.UTC(2026, 6, 18));
+  const witness = wallet.ageProofWitness(verifier.did, new Date(Date.UTC(2000, 0, 1)), 18, request, today);
+  assert.ok(Number(witness.dobDays) <= Number(witness.cutoffDays));
+  assert.ok(/^[0-9]+$/.test(witness.nonce));
+  assert.ok(/^[0-9]+$/.test(witness.audienceHash));
+});

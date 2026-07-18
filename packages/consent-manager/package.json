@@ -1,0 +1,19 @@
+{
+  "name": "@privacylayer/consent-manager",
+  "version": "0.1.0",
+  "description": "Consent Manager (DPDP-aligned): append-only Merkle transparency log of blinded consent-receipt hashes. Only the root is anchored on-chain — no per-user data.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "src/server.ts",
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts"
+  }
+}

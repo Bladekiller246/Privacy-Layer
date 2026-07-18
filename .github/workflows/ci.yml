@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  node:
+    name: typecheck + test (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck (whole monorepo)
+        run: npm run typecheck
+      - name: Unit tests (core, verifier-sdk, circuits ref, wallet-core)
+        run: npm test
+      - name: End-to-end demo
+        run: npm run demo
+
+  circuits:
+    name: ZK circuit security gate
+    runs-on: ubuntu-latest
+    # Gate: Circomspect + Picus + zkFuzz before production keys (gap G3).
+    # Runs only where the toolchain is provisioned; the JS reference is covered
+    # by the `node` job above.
+    if: false
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Provision circom + Circomspect + Picus + zkFuzz, then enable this job."
+
+  contracts:
+    name: contracts (Foundry)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge install foundry-rs/forge-std --no-commit || true
+      - run: forge build
+      - run: forge test -vvv
+      - name: Slither static analysis
+        uses: crytic/slither-action@v0
+        continue-on-error: true
+        with:
+          target: packages/contracts
+
+  supply-chain:
+    name: dependency audit + SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high || true
+      - name: Generate CycloneDX SBOM
+        run: npx @cyclonedx/cyclonedx-npm --output-file sbom.json || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json

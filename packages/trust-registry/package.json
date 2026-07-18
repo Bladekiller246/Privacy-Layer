@@ -1,0 +1,19 @@
+{
+  "name": "@privacylayer/trust-registry",
+  "version": "0.1.0",
+  "description": "Trust Registry: signed, versioned allow-list of issuers/verifiers (ToIP TRAIN-style). Served from a did:webvh domain; version-hash anchored on-chain for tamper-evidence.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "src/server.ts",
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts"
+  }
+}

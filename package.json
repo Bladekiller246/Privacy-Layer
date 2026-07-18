@@ -1,0 +1,34 @@
+{
+  "name": "privacy-layer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PrivacyLayer — user-owned self-sovereign identity: unlinkable selective disclosure, zero-knowledge predicate proofs, DPDP Act 2023-native consent. Zero server-side PII by construction.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/verifier-sdk",
+    "packages/issuer-service",
+    "packages/consent-manager",
+    "packages/trust-registry",
+    "packages/circuits",
+    "apps/wallet"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --pretty",
+    "test": "node --import tsx --test \"packages/core/test/**/*.test.ts\" \"packages/verifier-sdk/test/**/*.test.ts\" \"packages/circuits/test/**/*.test.ts\" \"apps/wallet/test/**/*.test.ts\"",
+    "demo": "node --import tsx scripts/e2e-demo.ts",
+    "issuer": "node --import tsx packages/issuer-service/src/server.ts",
+    "consent": "node --import tsx packages/consent-manager/src/server.ts",
+    "registry": "node --import tsx packages/trust-registry/src/server.ts",
+    "clean": "tsc -b --clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

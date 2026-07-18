@@ -1,0 +1,25 @@
+{
+  "name": "@privacylayer/wallet",
+  "version": "0.1.0",
+  "description": "PrivacyLayer mobile wallet (React Native / Expo, Bifold-pattern). UI-agnostic protocol logic in src/walletCore.ts; keys live in Secure Enclave / StrongBox.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "app/index.js",
+  "exports": {
+    "./core": {
+      "types": "./src/walletCore.ts",
+      "default": "./src/walletCore.ts"
+    }
+  },
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "@privacylayer/circuits": "*",
+    "@privacylayer/verifier-sdk": "*"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "start": "echo 'RN app: run via Expo — see README.md (expo start). walletCore is the testable logic core.'"
+  },
+  "comment": "React Native / Expo runtime deps (expo, react, react-native, native keystore + mopro modules) are added when the RN app is scaffolded with `expo prebuild`; see README. They are intentionally omitted from this monorepo install so the CI (Node) stays lean and green."
+}
