@@ -46,6 +46,9 @@ $ npm run demo    # full issuance → selective-disclosure presentation → veri
 
 ## Quickstart
 
+> Full step-by-step instructions (laptop, services, circuits, contracts, and the
+> mobile app + when you need Android Studio) are in **[RUN.md](RUN.md)**.
+
 ```bash
 npm install
 npm run typecheck     # tsc over the whole monorepo
