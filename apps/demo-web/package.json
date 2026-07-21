@@ -1,0 +1,22 @@
+{
+  "name": "@privacylayer/demo-web",
+  "version": "0.1.0",
+  "description": "Laptop-only browser demo: visualizes issuance, selective disclosure, verification, revocation, consent logging and the ZK age proof over the real PrivacyLayer packages — plus a 'try to break it' panel.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "src/server.ts",
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "@privacylayer/verifier-sdk": "*",
+    "@privacylayer/issuer-service": "*",
+    "@privacylayer/wallet": "*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts"
+  }
+}
