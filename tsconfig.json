@@ -9,7 +9,6 @@
     "packages/verifier-sdk/examples/**/*.ts",
     "apps/wallet/src/**/*.ts",
     "apps/wallet/test/**/*.ts",
-    "apps/demo-web/src/**/*.ts",
     "scripts/**/*.ts"
   ],
   "exclude": ["**/node_modules", "**/dist", "apps/wallet/app"]

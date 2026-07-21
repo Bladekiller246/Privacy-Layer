@@ -5,7 +5,7 @@ import {
   issueCredential,
   buildPresentationRequestForTest,
 } from "./helpers.js";
-import { verifyPresentation } from "@privacylayer/verifier-sdk";
+import { verifyPresentation, type PresentationRequest } from "@privacylayer/verifier-sdk";
 import { Wallet } from "../src/walletCore.js";
 
 test("wallet issues pairwise DIDs per counterparty (no correlation)", () => {
@@ -50,6 +50,37 @@ test("wallet refuses a request it cannot satisfy", () => {
   const wallet = new Wallet();
   const request = buildPresentationRequestForTest(verifier, ["passportNumber"]);
   assert.throws(() => wallet.respondToRequest(request), /no credential/);
+});
+
+// attack/forgeRequest: a man-in-the-middle rewrites the request's audience after
+// the verifier signed it, to redirect the disclosure to themselves. The wallet
+// must authenticate the request BEFORE disclosing anything.
+test("wallet refuses a request whose audience was tampered with after signing", () => {
+  const issuer = createHolderKey();
+  const verifier = createHolderKey();
+  const wallet = new Wallet();
+
+  // Store a credential that WOULD satisfy the request, so a rejection can only
+  // come from the signature check and not from the "no credential" path.
+  const holderDid = wallet.didFor(issuer.did);
+  const issued = issueCredential({
+    issuerDid: issuer.did,
+    issuerSeed: issuer.keyPair.secretKey,
+    issuerVerificationMethod: issuer.verificationMethod,
+    holderDid,
+    types: ["UniversityDegreeCredential"],
+    claims: { degree: "B.Tech" },
+  });
+  wallet.storeCredential(issued, holderDid);
+
+  const request = buildPresentationRequestForTest(verifier, ["degree"]);
+  const tampered: PresentationRequest = { ...request, audience: "https://evil.example/callback" };
+
+  assert.throws(
+    () => wallet.respondToRequest(tampered),
+    /unauthenticated presentation request/,
+    "the wallet must not disclose claims off a tampered request",
+  );
 });
 
 test("age proof witness satisfies dobDays <= cutoffDays when of age", () => {
