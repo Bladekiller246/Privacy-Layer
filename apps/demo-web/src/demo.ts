@@ -332,7 +332,9 @@ export class DemoSession {
     // Swap the disclosed value for a forged one the issuer never signed.
     const forgedDisclosure = packSubject({ id: s.holder.did, degree: "M.Tech (tampered)" }).disclosures[0]!.encoded;
     const disclosed: DisclosedPresentation = { presentation: s.disclosed.presentation, disclosures: [[forgedDisclosure]] };
-    const res = verifyPresentation(disclosed, s.request, { trustRegistry: s.registry });
+    // requireStatus:false so the pipeline reaches the disclosure stage — this
+    // attack is about digest checking, not revocation.
+    const res = verifyPresentation(disclosed, s.request, { trustRegistry: s.registry, requireStatus: false });
     return {
       kind: "tamper",
       title: "Tamper with a disclosed claim",

@@ -157,7 +157,33 @@ test("holder cannot hide a requested claim (must disclose degree)", () => {
   });
   // Holder discloses NOTHING.
   const disclosed: DisclosedPresentation = { presentation: vp, disclosures: [[]] };
-  const res = verifyPresentation(disclosed, request);
+  const trustRegistry = new TrustRegistryClient({
+    version: 1,
+    updated: new Date().toISOString(),
+    entries: [{ did: issuer.did, name: "KJ Somaiya", role: "issuer" }],
+  });
+  // This credential carries no status, so revocation is opted out explicitly.
+  const res = verifyPresentation(disclosed, request, { trustRegistry, requireStatus: false });
   assert.equal(res.verified, false);
   assert.match(res.reason ?? "", /not disclosed/);
+});
+
+test("fail closed: verifyPresentation without a trust registry is rejected", () => {
+  const s = scenario();
+  // A JS caller omitting options entirely must NOT get a pass.
+  const res = verifyPresentation(
+    s.disclosed,
+    s.request,
+    undefined as unknown as Parameters<typeof verifyPresentation>[2],
+  );
+  assert.equal(res.verified, false, "issuer trust must never be silently skipped");
+  assert.match(res.reason ?? "", /requires options\.trustRegistry/);
+});
+
+test("fail closed: a declared status with no list supplied is rejected by default", () => {
+  const s = scenario();
+  // trustRegistry supplied, statusLists omitted, requireStatus left at default.
+  const res = verifyPresentation(s.disclosed, s.request, { trustRegistry: s.trustRegistry });
+  assert.equal(res.verified, false, "revocation must not be assumed when it cannot be checked");
+  assert.match(res.reason ?? "", /not supplied/);
 });

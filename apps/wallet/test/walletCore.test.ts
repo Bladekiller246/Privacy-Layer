@@ -5,8 +5,21 @@ import {
   issueCredential,
   buildPresentationRequestForTest,
 } from "./helpers.js";
-import { verifyPresentation, type PresentationRequest } from "@privacylayer/verifier-sdk";
+import {
+  verifyPresentation,
+  TrustRegistryClient,
+  type PresentationRequest,
+} from "@privacylayer/verifier-sdk";
 import { Wallet } from "../src/walletCore.js";
+
+/** Minimal single-issuer allow-list; verifyPresentation requires one. */
+function registryFor(issuerDid: string): TrustRegistryClient {
+  return new TrustRegistryClient({
+    version: 1,
+    updated: new Date().toISOString(),
+    entries: [{ did: issuerDid, name: "Test University", role: "issuer" }],
+  });
+}
 
 test("wallet issues pairwise DIDs per counterparty (no correlation)", () => {
   const wallet = new Wallet();
@@ -39,7 +52,11 @@ test("wallet responds to a request revealing only requested claims + full verify
   // The consent receipt is present and hashes to a blinded leaf.
   assert.match(response.receiptLogLeafHex, /^[0-9a-f]{64}$/);
 
-  const result = verifyPresentation(response.disclosed, request);
+  // This test credential carries no status list, so revocation is opted out.
+  const result = verifyPresentation(response.disclosed, request, {
+    trustRegistry: registryFor(issuer.did),
+    requireStatus: false,
+  });
   assert.equal(result.verified, true, result.reason);
   assert.deepEqual(Object.keys(result.claims), ["degree"]);
   assert.equal(result.claims.degree, "B.Tech");

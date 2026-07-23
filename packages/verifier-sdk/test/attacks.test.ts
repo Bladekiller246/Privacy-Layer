@@ -138,7 +138,12 @@ test("attack/tamper: swapping a disclosed claim for a value the issuer never sig
     disclosures: [[forgedDisclosure]],
   };
 
-  const res = verifyPresentation(disclosed, s.request, { trustRegistry: s.trustRegistry });
+  // requireStatus:false so the run reaches the disclosure stage — this test is
+  // about digest checking, not revocation.
+  const res = verifyPresentation(disclosed, s.request, {
+    trustRegistry: s.trustRegistry,
+    requireStatus: false,
+  });
   assert.equal(res.verified, false, "a disclosure absent from the signed _sd set must be rejected");
   assert.match(res.reason ?? "", /disclosure digest not in credential/);
 });
