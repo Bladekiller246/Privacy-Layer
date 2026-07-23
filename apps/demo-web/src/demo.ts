@@ -53,10 +53,17 @@ const CLAIM_ORDER = ["degree", "dateOfBirth", "name", "gpa"];
 
 const short = (did: string, n = 22): string => (did.length > n ? `${did.slice(0, n)}…` : did);
 
+/**
+ * Verification short-circuits at the first failure, so later checks may never
+ * run. Reporting those as "failed" would be a lie — the UI must distinguish a
+ * check that rejected from one that was never reached.
+ */
+export type StageState = "pass" | "fail" | "skipped";
+
 export interface PipelineStage {
   key: string;
   label: string;
-  ok: boolean;
+  state: StageState;
   detail?: string;
 }
 
@@ -168,12 +175,45 @@ export class DemoSession {
     });
     const pc = result.perCredential[0];
 
+    // Each stage reports pass / fail / skipped. A stage is "skipped" when an
+    // earlier one rejected: the SDK returns "unchecked" for checks it never
+    // reached, and the credential loop never starts if binding failed.
+    const reached = binding.verified && pc !== undefined;
+    const tri = (ran: boolean, passed: boolean): StageState =>
+      !ran ? "skipped" : passed ? "pass" : "fail";
+
+    // The disclosure stage is last: it ran only if every earlier stage passed.
+    const priorAllPassed =
+      reached && pc.signatureValid && pc.issuerTrusted === true && pc.statusRevoked === false;
+
     const stages: PipelineStage[] = [
-      { key: "binding", label: "Presentation binding (nonce + audience + holder signature)", ok: binding.verified, ...(binding.reason ? { detail: binding.reason } : {}) },
-      { key: "issuerSig", label: "Issuer signature (key bound to issuer DID)", ok: pc?.signatureValid === true },
-      { key: "trust", label: "Issuer present in signed trust registry", ok: pc?.issuerTrusted === true },
-      { key: "status", label: "Credential not revoked (herd-privacy status list)", ok: pc?.statusRevoked === false },
-      { key: "disclosure", label: "Disclosure reconstructs exactly the requested claims", ok: result.verified },
+      {
+        key: "binding",
+        label: "Presentation binding (nonce + audience + holder signature)",
+        state: tri(true, binding.verified),
+        ...(binding.reason ? { detail: binding.reason } : {}),
+      },
+      {
+        key: "issuerSig",
+        label: "Issuer signature (key bound to issuer DID)",
+        state: tri(reached, pc?.signatureValid === true),
+      },
+      {
+        key: "trust",
+        label: "Issuer present in signed trust registry",
+        // "unchecked" means the signature failed first — never evaluated.
+        state: tri(reached && pc.issuerTrusted !== "unchecked", pc?.issuerTrusted === true),
+      },
+      {
+        key: "status",
+        label: "Credential not revoked (herd-privacy status list)",
+        state: tri(reached && pc.statusRevoked !== "unchecked", pc?.statusRevoked === false),
+      },
+      {
+        key: "disclosure",
+        label: "Disclosure reconstructs exactly the requested claims",
+        state: tri(priorAllPassed, result.verified),
+      },
     ];
     return { verified: result.verified, ...(result.reason ? { reason: result.reason } : {}), learned: result.claims, stages };
   }

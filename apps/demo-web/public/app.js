@@ -112,13 +112,28 @@ function renderHeld(cred) {
   box.innerHTML = rows + status;
 }
 
+// Verification stops at the first failure, so later checks may never run.
+// "skipped" is shown distinctly — painting an unevaluated check red would
+// claim it caught something it never looked at.
+const STAGE_CLASS = { pass: "ok", fail: "bad", skipped: "skipped" };
+const STAGE_NOTE = { pass: "", fail: "", skipped: "not evaluated — an earlier check rejected first" };
+
 function renderPipeline() {
   const stagesByKey = {};
   if (lastVerify) for (const s of lastVerify.stages) stagesByKey[s.key] = s;
   document.querySelectorAll("#pipeline li").forEach((li) => {
     const st = stagesByKey[li.dataset.key];
-    li.classList.remove("ok", "bad");
-    if (st) li.classList.add(st.ok ? "ok" : "bad");
+    li.classList.remove("ok", "bad", "skipped");
+    const note = li.querySelector(".stage-note");
+    if (note) note.remove();
+    if (!st) return;
+    li.classList.add(STAGE_CLASS[st.state] ?? "bad");
+    if (st.state === "skipped") {
+      const span = document.createElement("span");
+      span.className = "stage-note";
+      span.textContent = STAGE_NOTE.skipped;
+      li.appendChild(span);
+    }
   });
   const learned = el("learned");
   if (!lastVerify) {
