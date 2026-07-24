@@ -81,10 +81,26 @@ export interface DisclosedPresentation {
 }
 
 export interface VerifyOptions {
-  trustRegistry?: TrustRegistryClient;
+  /**
+   * REQUIRED — issuer trust cannot be skipped.
+   *
+   * A valid signature only proves that *someone* controls a key. It says
+   * nothing about whether that key belongs to an institution the verifier
+   * trusts: anyone can generate a key and issue themselves a credential. The
+   * registry is what binds a key to a real issuer, so it is not optional.
+   */
+  trustRegistry: TrustRegistryClient;
   /** Preloaded status lists keyed by statusListCredential URL. */
   statusLists?: Map<string, BitstringStatusList>;
-  /** Fail if a credential declares a status but its list wasn't provided. */
+  /**
+   * Require revocation to be *determinable*. DEFAULTS TO TRUE (fail closed).
+   *
+   * When true, a credential is rejected unless it declares a
+   * `credentialStatus` AND the matching list was supplied in `statusLists` —
+   * otherwise "not revoked" would be an assumption rather than a check. Set
+   * false only if you knowingly accept credentials whose revocation state you
+   * cannot see.
+   */
   requireStatus?: boolean;
   at?: Date;
 }
@@ -108,8 +124,21 @@ export interface VerifyResult {
 export function verifyPresentation(
   disclosed: DisclosedPresentation,
   request: PresentationRequest,
-  options: VerifyOptions = {},
+  options: VerifyOptions,
 ): VerifyResult {
+  // Fail closed. TypeScript makes `trustRegistry` mandatory, but this SDK is
+  // consumed from plain JS too — and a verifier that silently skipped issuer
+  // trust would accept a self-issued credential as readily as a real one.
+  if (!options?.trustRegistry) {
+    return {
+      verified: false,
+      reason:
+        "verifyPresentation requires options.trustRegistry — issuer trust cannot be skipped",
+      claims: {},
+      perCredential: [],
+    };
+  }
+
   const at = options.at ?? new Date();
   const perCredential: CredentialCheck[] = [];
   const allClaims: Record<string, Json> = {};
@@ -169,7 +198,7 @@ function verifyOneCredential(
   };
 
   // 2. Issuer signature.
-  const issuerKey = options.trustRegistry?.resolveIssuerKey(issuer);
+  const issuerKey = options.trustRegistry.resolveIssuerKey(issuer);
   const sig = verifyCredential(cred, {
     ...(issuerKey ? { issuerPublicKey: issuerKey } : {}),
     at,
@@ -178,19 +207,30 @@ function verifyOneCredential(
   if (!sig.verified) return { ok: false, reason: `issuer signature: ${sig.reason}`, summary };
 
   // 3. Trust registry.
-  if (options.trustRegistry) {
-    const trusted = options.trustRegistry.isTrustedIssuer(issuer);
-    summary.issuerTrusted = trusted;
-    if (!trusted) return { ok: false, reason: `issuer '${issuer}' not in trust registry`, summary };
-  }
+  const trusted = options.trustRegistry.isTrustedIssuer(issuer);
+  summary.issuerTrusted = trusted;
+  if (!trusted) return { ok: false, reason: `issuer '${issuer}' not in trust registry`, summary };
 
-  // 4. Status (revocation).
+  // 4. Status (revocation) — fail closed unless explicitly opted out.
+  const requireStatus = options.requireStatus !== false;
   const status = cred.credentialStatus;
-  if (status) {
+  if (!status) {
+    if (requireStatus) {
+      return {
+        ok: false,
+        reason: "credential declares no revocation status (pass requireStatus:false to accept)",
+        summary,
+      };
+    }
+  } else {
     const list = options.statusLists?.get(status.statusListCredential);
     if (!list) {
-      if (options.requireStatus) {
-        return { ok: false, reason: "status list not available and requireStatus set", summary };
+      if (requireStatus) {
+        return {
+          ok: false,
+          reason: `status list '${status.statusListCredential}' not supplied (pass requireStatus:false to skip)`,
+          summary,
+        };
       }
     } else {
       const revoked = list.get(Number(status.statusListIndex));

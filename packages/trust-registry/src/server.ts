@@ -9,9 +9,11 @@
  *   GET  /registry              -> signed snapshot { snapshot, proofValue, registryDid, versionHash }
  *   GET  /registry/:did         -> single entry
  *   POST /admin/entry           -> add/replace an entry, bump version, re-sign
+ *                                  REQUIRES `Authorization: Bearer $REGISTRY_ADMIN_TOKEN`
  *   GET  /health
  */
 import express from "express";
+import { timingSafeEqual } from "node:crypto";
 import {
   createHolderKey,
   canonicalize,
@@ -38,6 +40,44 @@ interface Snapshot {
 
 const PORT = Number(process.env.PORT ?? 4003);
 const registryKey = createHolderKey(); // in prod: did:webvh domain key in KMS
+
+/**
+ * Registry writes are the trust root of the whole system: whoever can call
+ * POST /admin/entry decides which DID is "IIT Bombay". Verifiers never contact
+ * an issuer directly, so a bad entry here is undetectable downstream.
+ *
+ * The token is read from the environment and the endpoint is DISABLED when it
+ * is unset — an unauthenticated write path must never be the default.
+ * Production replaces this with OAuth2.1 + DPoP and dual-control approval.
+ */
+const ADMIN_TOKEN = process.env.REGISTRY_ADMIN_TOKEN ?? "";
+
+/** Constant-time secret comparison; hashing first keeps lengths equal. */
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(sha256Hex(utf8(provided)), "hex");
+  const b = Buffer.from(sha256Hex(utf8(expected)), "hex");
+  return timingSafeEqual(a, b);
+}
+
+function requireAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): void {
+  if (!ADMIN_TOKEN) {
+    res.status(503).json({
+      error: "registry writes are disabled: set REGISTRY_ADMIN_TOKEN to enable /admin endpoints",
+    });
+    return;
+  }
+  const header = req.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+  if (!token || !secretsMatch(token, ADMIN_TOKEN)) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  next();
+}
 
 const snapshot: Snapshot = {
   version: 1,
@@ -69,7 +109,7 @@ app.get("/registry/:did", (req, res) => {
   return res.json(entry);
 });
 
-app.post("/admin/entry", (req, res) => {
+app.post("/admin/entry", requireAdmin, (req, res) => {
   const { did, name, role, publicKeyMultibase, schemas, revoked } = req.body ?? {};
   if (typeof did !== "string" || typeof name !== "string" || (role !== "issuer" && role !== "verifier")) {
     return res.status(400).json({ error: "did, name, role('issuer'|'verifier') required" });
@@ -92,6 +132,11 @@ if (process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => {
     console.log(`[trust-registry] DID: ${registryKey.did}`);
     console.log(`[trust-registry] listening on http://localhost:${PORT}`);
+    console.log(
+      ADMIN_TOKEN
+        ? "[trust-registry] admin writes ENABLED (bearer token required)"
+        : "[trust-registry] admin writes DISABLED — set REGISTRY_ADMIN_TOKEN to enable",
+    );
   });
 }
 
