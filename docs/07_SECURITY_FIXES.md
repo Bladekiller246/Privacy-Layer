@@ -104,6 +104,45 @@ New regression tests in `packages/trust-registry/test/adminAuth.test.ts`:
 
 ---
 
+## Fix 4 — Stable issuer key
+
+**Audit finding:** ephemeral issuer key (Medium). Also the prerequisite for the
+`did:web` work (Fix 3).
+**Files:** `packages/issuer-service/src/issuer.ts`, `packages/issuer-service/src/server.ts`, `.env.example`
+
+### The problem
+
+The issuer server constructed its key with no persistent seed, so
+`createHolderKey()` minted a fresh random key — and therefore a new DID — on
+every process start. After a restart the issuer's DID no longer matched the
+credentials it had signed or its trust-registry entry, so **every
+previously-issued credential silently failed verification** and the issuer
+dropped out of the registry.
+
+### The change (additive — nothing existing breaks)
+
+- New `resolveIssuerSeed(env)` reads a persistent 32-byte `ISSUER_SEED` (hex):
+  valid → decoded; malformed → **throws** (a misconfiguration must not fall
+  through to a silent ephemeral key); absent in dev/test → `undefined`
+  (ephemeral fallback); absent in **production → throws**.
+- The server passes the resolved seed to `IssuerService` and logs a loud warning
+  when running ephemeral.
+- Existing callers (demo, `e2e-demo`, tests) construct issuers without a seed and
+  keep working unchanged — within a single run the key is already stable, so
+  they are unaffected. The only behavioural change is the intended one: the DID
+  now survives a restart.
+
+### Verification
+
+- Unit tests (`packages/issuer-service/test/issuer.test.ts`): a fixed seed
+  reproduces the DID; no seed yields differing DIDs; the resolver decodes valid
+  hex, returns undefined in dev, throws in production, and rejects malformed hex.
+- Live, process-separated: the same `ISSUER_SEED` produced the **identical DID
+  across two separate server starts**; two seedless starts produced different
+  DIDs; production + no seed **refused to start** with a clear error.
+
+---
+
 ## Supporting changes (same batch)
 
 These landed alongside the fixes and are part of the same hardening pass:
@@ -128,8 +167,8 @@ These landed alongside the fixes and are part of the same hardening pass:
 ## Overall verification
 
 - `npm run typecheck` — clean across the monorepo.
-- `npm test` — **56/56 pass**, including 4 new regression tests (2 fail-closed,
-  2 registry-auth).
+- `npm test` — **62/62 pass**, including 10 new regression tests (2 fail-closed,
+  2 registry-auth, 6 stable-key).
 - Live registry returns 503 / 401 / 200 as tabled above.
 - Demo happy path verifies and discloses only `degree`; all six attacks are still
   rejected with the expected reason strings.
@@ -146,7 +185,7 @@ These landed alongside the fixes and are part of the same hardening pass:
 | 1 | Credentials are bearer tokens (no holder binding) | Critical | ⛔ Open — needs a design decision on link secrets (BBS+). `scripts/audit-poc.ts` still demonstrates it. |
 | 3 | Issuer service mints credentials without auth | Critical | ⛔ Open — planned |
 | 5 | `verifyInclusion` validates against the proof's own root | High | ⛔ Open — planned |
-| — | Ephemeral issuer key (new DID every restart) | Medium | ⛔ Open — "Fix 4", planned next |
+| — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
 | — | `did:web` issuer identity (domain-proof of name) | — | ⛔ Open — "Fix 3", the anti-impersonation fix |
 
 ### The impersonation-chain fixes (prioritised track)
@@ -159,7 +198,7 @@ scammer from registering a fake institution name:
 | 1 | Fail-closed verifier defaults | ~2h | ✅ Done |
 | 2 | Authenticate registry writes | ~1h | ✅ Done |
 | 3 | `did:web` issuer + resolver (domain proves the name) | ~1 day | ⛔ Next (needs a decision: registry-pinned key vs live domain fetch) |
-| 4 | Stable issuer key (prerequisite for #3) | ~1h | ⛔ Next |
+| 4 | Stable issuer key (prerequisite for #3) | ~1h | ✅ Done |
 
 > Honest limit to keep in mind for #3: `did:web` proves *control of a domain*,
 > not that the domain is the real institution (`kjsomaiya.ac.in` vs

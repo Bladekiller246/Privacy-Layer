@@ -14,12 +14,23 @@
  * (04_SECURITY_HARDENING §4/V10).
  */
 import express from "express";
-import { IssuerService } from "./issuer.js";
+import { IssuerService, resolveIssuerSeed } from "./issuer.js";
 
 const PORT = Number(process.env.PORT ?? 4001);
 const BASE_URL = process.env.BASE_URL ?? `http://localhost:${PORT}`;
 
-const issuer = new IssuerService({ name: process.env.ISSUER_NAME ?? "KJ Somaiya (dev)", baseUrl: BASE_URL });
+// Persistent signing identity. Throws in production if ISSUER_SEED is unset.
+const issuerSeed = resolveIssuerSeed(process.env);
+const issuer = new IssuerService({
+  name: process.env.ISSUER_NAME ?? "KJ Somaiya (dev)",
+  baseUrl: BASE_URL,
+  ...(issuerSeed ? { issuerSeed } : {}),
+});
+if (!issuerSeed) {
+  console.warn(
+    "[issuer] WARNING: no ISSUER_SEED set — using an EPHEMERAL key. The issuer DID will change on restart and every credential issued this run will stop verifying. Set ISSUER_SEED for a stable identity.",
+  );
+}
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));

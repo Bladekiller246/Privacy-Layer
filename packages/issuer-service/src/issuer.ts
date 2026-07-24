@@ -9,6 +9,7 @@ import {
   issueCredential,
   BitstringStatusList,
   randomSalt,
+  hexToBytes,
   type Json,
   type IssuedCredential,
   type CredentialStatusRef,
@@ -113,4 +114,39 @@ export class IssuerService {
   statusListObject(): BitstringStatusList {
     return this.statusList;
   }
+}
+
+/** The subset of the environment `resolveIssuerSeed` reads (injectable for tests). */
+export interface IssuerSeedEnv {
+  ISSUER_SEED?: string;
+  NODE_ENV?: string;
+}
+
+/**
+ * Resolve a PERSISTENT 32-byte issuer signing seed from the environment.
+ *
+ * Without a fixed seed the issuer generates a fresh key — and therefore a new
+ * DID — on every restart, which silently invalidates every credential it has
+ * ever issued and drops it out of the trust registry. So:
+ *   - a valid `ISSUER_SEED` (64 hex chars) is decoded and returned;
+ *   - a malformed one throws (misconfiguration must not fall through to a
+ *     silent ephemeral key);
+ *   - when absent, dev/test returns `undefined` (caller falls back to an
+ *     ephemeral key AND warns), but PRODUCTION throws — an issuer whose identity
+ *     resets on reboot has no place in production (04_SECURITY_HARDENING V10).
+ */
+export function resolveIssuerSeed(env: IssuerSeedEnv = process.env): Uint8Array | undefined {
+  const hex = (env.ISSUER_SEED ?? "").trim();
+  if (hex) {
+    if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
+      throw new Error("ISSUER_SEED must be exactly 64 hex characters (a 32-byte seed)");
+    }
+    return hexToBytes(hex);
+  }
+  if (env.NODE_ENV === "production") {
+    throw new Error(
+      "ISSUER_SEED is required in production: an ephemeral key changes the issuer DID on every restart, invalidating every credential ever issued",
+    );
+  }
+  return undefined;
 }
