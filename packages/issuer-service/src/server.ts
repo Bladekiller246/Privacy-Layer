@@ -3,18 +3,29 @@
  *
  * Endpoints:
  *   POST /credential-offer     -> create an offer (admin/issuer authority)
+ *                                  REQUIRES `Authorization: Bearer $ISSUER_ADMIN_TOKEN`
  *   POST /credential           -> holder redeems an offer, receives VC + disclosures
+ *                                  (unauthenticated by design — see note below)
  *   GET  /status/:id           -> herd-privacy status list (served via CDN in prod)
  *   POST /admin/revoke         -> flip a credential's status bit
+ *                                  REQUIRES `Authorization: Bearer $ISSUER_ADMIN_TOKEN`
  *   GET  /.well-known/did.json -> issuer DID document (did:key or did:web form,
  *                                  per ISSUER_DID_METHOD — Fix 3)
  *   GET  /health
  *
- * NOTE: admin endpoints are open in this dev server; in production they sit
- * behind OAuth2.1 + DPoP and the signing key is HSM/KMS-backed
- * (04_SECURITY_HARDENING §4/V10).
+ * NOTE on /credential: this is the holder-facing OpenID4VCI redemption step
+ * (the `pre-authorized_code` grant). It is deliberately NOT gated by
+ * ISSUER_ADMIN_TOKEN — that token belongs to issuer/admin staff, not holders,
+ * and requiring it here would break the actual redemption flow. Its security
+ * instead comes from the offerId itself: 96 bits of randomness
+ * (`randomSalt(12)`, unguessable) and single-use (`issuer.ts` rejects a
+ * second redemption). What ISSUER_ADMIN_TOKEN protects is the step BEFORE
+ * this one — deciding what claims an offer may contain in the first place.
+ * In production this sits behind OAuth2.1 + DPoP and the signing key is
+ * HSM/KMS-backed (04_SECURITY_HARDENING §4/V10).
  */
 import express from "express";
+import { secretsMatch } from "@privacylayer/core";
 import { IssuerService, resolveIssuerSeed } from "./issuer.js";
 
 const PORT = Number(process.env.PORT ?? 4001);
@@ -42,6 +53,30 @@ const issuer = new IssuerService({
   ...(issuerSeed ? { issuerSeed } : {}),
   ...(didMethod === "web" ? { didMethod: "web" as const, didWebAuthority: didWebAuthority! } : {}),
 });
+
+/**
+ * POST /credential-offer decides WHAT gets signed — arbitrary claims under an
+ * arbitrary credential type — and POST /admin/revoke can cancel anyone's
+ * credential. Both are issuer/admin authority, so both require this token.
+ * Unconfigured = disabled (fail closed), same pattern as the trust registry.
+ */
+const ISSUER_ADMIN_TOKEN = process.env.ISSUER_ADMIN_TOKEN ?? "";
+
+function requireIssuerAdmin(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  if (!ISSUER_ADMIN_TOKEN) {
+    res.status(503).json({
+      error: "issuer admin actions are disabled: set ISSUER_ADMIN_TOKEN to enable /credential-offer and /admin/revoke",
+    });
+    return;
+  }
+  const header = req.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+  if (!token || !secretsMatch(token, ISSUER_ADMIN_TOKEN)) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  next();
+}
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
@@ -73,7 +108,7 @@ app.get("/.well-known/did.json", (_req, res) => {
   });
 });
 
-app.post("/credential-offer", (req, res) => {
+app.post("/credential-offer", requireIssuerAdmin, (req, res) => {
   const { types, claims, validUntil } = req.body ?? {};
   if (!Array.isArray(types) || typeof claims !== "object" || claims === null) {
     return res.status(400).json({ error: "types[] and claims{} required" });
@@ -113,7 +148,7 @@ app.get("/status/:id", (_req, res) => {
   });
 });
 
-app.post("/admin/revoke", (req, res) => {
+app.post("/admin/revoke", requireIssuerAdmin, (req, res) => {
   const { index, revoke } = req.body ?? {};
   if (typeof index !== "number") return res.status(400).json({ error: "index (number) required" });
   if (revoke === false) issuer.unrevoke(index);
@@ -126,6 +161,11 @@ if (process.env.NODE_ENV !== "test") {
     console.log(`[issuer] ${issuer.name}`);
     console.log(`[issuer] DID: ${issuer.did}`);
     console.log(`[issuer] listening on ${BASE_URL}`);
+    console.log(
+      ISSUER_ADMIN_TOKEN
+        ? "[issuer] admin actions ENABLED (bearer token required for /credential-offer, /admin/revoke)"
+        : "[issuer] admin actions DISABLED — set ISSUER_ADMIN_TOKEN to enable /credential-offer and /admin/revoke",
+    );
   });
 }
 

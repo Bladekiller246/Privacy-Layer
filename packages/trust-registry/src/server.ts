@@ -13,7 +13,6 @@
  *   GET  /health
  */
 import express from "express";
-import { timingSafeEqual } from "node:crypto";
 import {
   createHolderKey,
   canonicalize,
@@ -21,6 +20,7 @@ import {
   sha256Hex,
   ed25519Sign,
   base58btcEncode,
+  secretsMatch,
   type Json,
 } from "@privacylayer/core";
 
@@ -51,13 +51,6 @@ const registryKey = createHolderKey(); // in prod: did:webvh domain key in KMS
  * Production replaces this with OAuth2.1 + DPoP and dual-control approval.
  */
 const ADMIN_TOKEN = process.env.REGISTRY_ADMIN_TOKEN ?? "";
-
-/** Constant-time secret comparison; hashing first keeps lengths equal. */
-function secretsMatch(provided: string, expected: string): boolean {
-  const a = Buffer.from(sha256Hex(utf8(provided)), "hex");
-  const b = Buffer.from(sha256Hex(utf8(expected)), "hex");
-  return timingSafeEqual(a, b);
-}
 
 function requireAdmin(
   req: express.Request,

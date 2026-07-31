@@ -243,6 +243,64 @@ dropped out of the registry.
 
 ---
 
+## Fix 5 — Issuer service authenticates admin actions
+
+**Audit finding:** #3 (issuer service mints credentials without authentication).
+**Files:** `packages/issuer-service/src/server.ts`, `packages/core/src/crypto/constantTime.ts`
+(new), `packages/trust-registry/src/server.ts`, `.env.example`
+
+### The problem
+
+`POST /credential-offer` accepted arbitrary `{types, claims}` from anyone who
+could reach the port — no authentication — and the resulting offer, once
+redeemed via `POST /credential`, carries the **real issuer signature**. Anyone
+who could reach the service could mint a perfectly signed "KJ Somaiya" degree
+with whatever claims they chose. `POST /admin/revoke` was equally open —
+anyone could cancel anyone else's credential by index.
+
+### The change — and the deliberate scope decision
+
+`POST /credential-offer` and `POST /admin/revoke` now require
+`Authorization: Bearer $ISSUER_ADMIN_TOKEN`, same constant-time-compared,
+fail-closed-when-unconfigured pattern as the trust registry (Fix 2). The
+comparison itself was pulled out of the registry's server into
+`packages/core/src/crypto/constantTime.ts` (`secretsMatch`) so both services
+share one implementation instead of two copies drifting apart.
+
+**`POST /credential` is deliberately left ungated by this token.** This is the
+holder-facing OpenID4VCI redemption step (the `pre-authorized_code` grant) —
+gating it with the *issuer's admin* secret would hand every holder that
+secret, which defeats the point of having one. Its actual security is the
+`offerId` itself: 96 bits of randomness (`randomSalt(12)`) and single-use
+(`issuer.ts` rejects a second redemption with 409). `ISSUER_ADMIN_TOKEN`
+protects the step *before* this one — deciding what an offer may contain in
+the first place. This mirrors how real OpenID4VCI issuers work: the
+authorization gate sits at offer creation, not at redemption.
+
+### Verification
+
+Confirmed live:
+
+| Case | Response |
+|---|---|
+| No `ISSUER_ADMIN_TOKEN` set | **503** on both `/credential-offer` and `/admin/revoke` |
+| Token set, no `Authorization` header | **401** on both |
+| Token set, wrong token | **401** on both |
+| Token set, correct token | **200** — offer created / revocation applied |
+| `POST /credential` with **no** `Authorization` header at all, correct `offerId` | **200** — a real signed credential is returned, proving the holder flow is unaffected |
+| Redeeming the same `offerId` a second time | **409** — single-use enforced independently of admin auth |
+
+New regression tests in `packages/issuer-service/test/adminAuth.test.ts` (4):
+- *no ISSUER_ADMIN_TOKEN configured: /credential-offer and /admin/revoke are disabled entirely*
+- *token configured: unauthenticated and wrong-token admin calls are rejected*
+- *POST /credential (holder redemption) works WITHOUT the admin token — offerId is the authorization*
+- *token configured: /admin/revoke round-trips correctly with auth*
+
+`packages/trust-registry/test/adminAuth.test.ts` re-run unchanged after the
+`secretsMatch` extraction to confirm the refactor didn't alter its behavior.
+
+---
+
 ## Supporting changes (same batch)
 
 These landed alongside the fixes and are part of the same hardening pass:
@@ -267,9 +325,11 @@ These landed alongside the fixes and are part of the same hardening pass:
 ## Overall verification
 
 - `npm run typecheck` — clean across the monorepo.
-- `npm test` — **89/89 pass**, including 37 new regression tests since the first
-  two fixes (2 fail-closed, 2 registry-auth, 6 stable-key, 27 did:web/resolver).
-- Live registry returns 503 / 401 / 200 as tabled above.
+- `npm test` — **93/93 pass**, including 41 new regression tests since the first
+  two fixes (2 fail-closed, 2 registry-auth, 6 stable-key, 27 did:web/resolver,
+  4 issuer admin-auth).
+- Live registry and live issuer service both return 503 / 401 / 200 as tabled
+  above; `POST /credential` confirmed working with **no** auth header at all.
 - Live did:web loop: real issuer server → real HTTP fetch → real resolver →
   correct key, over an actual network request.
 - Demo happy path verifies and discloses only `degree`; all six attacks are still
@@ -286,7 +346,7 @@ These landed alongside the fixes and are part of the same hardening pass:
 | 4 | Trust registry accepts entries from anyone | Critical | ✅ Fixed (Fix 2) |
 | 6 | Revocation fails open when list omitted | High | ✅ Fixed (Fix 1) |
 | 1 | Credentials are bearer tokens (no holder binding) | Critical | ⛔ Open — needs a design decision on link secrets (BBS+). `scripts/audit-poc.ts` still demonstrates it. |
-| 3 | Issuer service mints credentials without auth | Critical | ⛔ Open — planned |
+| 3 | Issuer service mints credentials without auth | Critical | ✅ Fixed (Fix 5) — `/credential-offer` and `/admin/revoke` gated; `/credential` intentionally left open, see Fix 5 for why |
 | 5 | `verifyInclusion` validates against the proof's own root | High | ⛔ Open — planned |
 | — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
 | — | `did:web` issuer identity (domain-proof of name) | — | ✅ Fixed (Fix 3) |
