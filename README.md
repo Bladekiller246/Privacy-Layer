@@ -68,7 +68,10 @@ package READMEs.
 ## Security posture (how the deck's flaws were fixed)
 
 The pitch deck's architecture had exploitable gaps. Each is closed here and
-documented in [`docs/04_SECURITY_HARDENING.md`](docs/04_SECURITY_HARDENING.md):
+documented in [`docs/04_SECURITY_HARDENING.md`](docs/04_SECURITY_HARDENING.md).
+Fixes applied after a later implementation-level audit (fail-open defaults,
+missing endpoint auth, issuer identity) are tracked with verification evidence
+in [`docs/07_SECURITY_FIXES.md`](docs/07_SECURITY_FIXES.md):
 
 | Deck design | Problem | Fix in this code |
 |---|---|---|
@@ -78,7 +81,7 @@ documented in [`docs/04_SECURITY_HARDENING.md`](docs/04_SECURITY_HARDENING.md):
 | Replayable QR presentations | captured proof reused elsewhere | nonce + audience bound into every presentation ([`openid4vp.ts`](packages/core/src/presentation/openid4vp.ts)) — see the replay test |
 | JWT-VC everywhere (linkable) | issuer signature = tracking cookie | Selective disclosure now; BBS+ unlinkable rail is the production default (interface in place) |
 | Shamir key reconstruction | recreates the single point of failure | recovery = revoke + re-issue; keys never leave hardware ([`SecureKeystore.ts`](apps/wallet/app/native/SecureKeystore.ts)) |
-| Trust by ledger presence | registry/DNS spoofing | signed, versioned registry, version-hash anchored ([`trust-registry`](packages/trust-registry)) |
+| Trust by ledger presence | registry/DNS spoofing | signed, versioned registry, version-hash anchored ([`trust-registry`](packages/trust-registry)); admin writes require an authenticated bearer token and did:web issuer identity binds a name to a domain it must control ([`07_SECURITY_FIXES.md`](docs/07_SECURITY_FIXES.md) Fix 2 / Fix 3) |
 
 ## Documentation
 

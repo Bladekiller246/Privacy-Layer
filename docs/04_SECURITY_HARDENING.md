@@ -49,6 +49,18 @@
 | V17 | **Correlatable holder DID reuse** | A3 joins presentations by shared `did:key` | **High** | Pairwise DIDs per relationship (§3 of architecture); BBS+ hides even the credential identifier |
 | V18 | **Trust registry spoofing** | A1 poisons DNS/registry mirror → wallet trusts a fake "issuer" | **High** | Registry signed (did:webvh keys) + version hash anchored on-chain; wallets verify signature chain, not just TLS |
 
+### Implementation status vs. design
+
+The V10 and V18 rows above describe the target end-state, not a changelog. As
+of this writing, concretely implemented in code (see
+[`07_SECURITY_FIXES.md`](07_SECURITY_FIXES.md) for the full writeup and
+verification evidence of each):
+
+| Row | Implemented | Still open |
+|---|---|---|
+| V10 (issuer key) | Persistent, non-ephemeral issuer key required outside dev — fails closed in production (`ISSUER_SEED`, Fix 4). `did:web` issuer identity binds the key to a domain (Fix 3). | HSM/KMS custody, dual-control, and `did:webvh` **verifiable rotation history** remain unimplemented — today, rotating a key is just publishing a new `did.json`, with no tamper-evident history of prior keys. |
+| V18 (trust registry spoofing) | Registry writes require an authenticated bearer token; fail closed if unconfigured (Fix 2). did:web issuer keys can be resolved live from the issuer's own domain instead of being trusted purely on the registry's word, with mismatch detection (Fix 3). | The registry's own signing key is still `did:key`, not `did:webvh` — no independently-verifiable history for it. On-chain version-hash anchoring (`updateTrustRegistry`) is written and tested but nothing calls it yet. |
+
 ## 3. Cryptographic controls
 
 ### 3.1 Trusted-setup ceremony (eliminating the V2 backdoor)

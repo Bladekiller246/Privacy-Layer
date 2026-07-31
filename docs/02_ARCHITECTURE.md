@@ -93,6 +93,16 @@ flowchart TB
 
 A **pairwise holder DID per relationship** is the single most effective anti-correlation measure (G1) and costs nothing.
 
+**Implementation status:** the issuer row's `did:web` fallback is built (Fix 3
+— an issuer proves domain control by serving a DID Document at
+`/.well-known/did.json`; a verifier resolves it via a hybrid cached/live
+policy with mismatch detection, `packages/verifier-sdk/src/didWebResolver.ts`).
+The stronger `did:webvh` form — tamper-evident, independently verifiable
+key-rotation history — is **not yet built** for either the issuer or the trust
+registry row; both currently rely on `did:web`'s weaker guarantee (the
+domain's *current* key, with no provable history of prior ones). See
+[`07_SECURITY_FIXES.md`](07_SECURITY_FIXES.md) for what's shipped vs. designed.
+
 ## 4. Credential & proof rails
 
 ### Rail A — BBS+ selective disclosure (default, ~90% of use cases)
