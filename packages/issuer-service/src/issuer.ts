@@ -6,6 +6,8 @@
 import {
   createHolderKey,
   holderKeyFromSeed,
+  didWebKeyFromSeed,
+  buildDidWebDocument,
   issueCredential,
   BitstringStatusList,
   randomSalt,
@@ -14,6 +16,7 @@ import {
   type IssuedCredential,
   type CredentialStatusRef,
   type HolderKey,
+  type DidWebDocument,
 } from "@privacylayer/core";
 
 export interface IssuerConfig {
@@ -23,6 +26,20 @@ export interface IssuerConfig {
   statusListId?: string;
   /** 32-byte seed; omit to generate an ephemeral dev key */
   issuerSeed?: Uint8Array;
+  /**
+   * DID method for this issuer's identity (Fix 3).
+   *   "key" (default) — self-generated did:key. Anyone can mint one, so the
+   *     issuer's name is only as trustworthy as the trust-registry entry that
+   *     labels it.
+   *   "web"  — did:web:<didWebAuthority>. The identity is bound to a domain
+   *     this service must serve /.well-known/did.json from, so impersonating
+   *     the name requires controlling that domain, not just registering a DID.
+   * did:web REQUIRES a persistent `issuerSeed` — an identity bound to a domain
+   * cannot silently regenerate on every restart (see Fix 4).
+   */
+  didMethod?: "key" | "web";
+  /** required when didMethod is "web", e.g. "kjsomaiya.ac.in" or "localhost:4001" */
+  didWebAuthority?: string;
 }
 
 export interface CredentialOffer {
@@ -45,7 +62,20 @@ export class IssuerService {
   private readonly issuedIndex = new Map<number, string>();
 
   constructor(config: IssuerConfig) {
-    this.key = config.issuerSeed ? holderKeyFromSeed(config.issuerSeed) : createHolderKey();
+    const method = config.didMethod ?? "key";
+    if (method === "web") {
+      if (!config.issuerSeed) {
+        throw new Error(
+          "did:web issuers require a persistent issuerSeed — an identity bound to a domain cannot regenerate on every restart",
+        );
+      }
+      if (!config.didWebAuthority) {
+        throw new Error("did:web issuers require didWebAuthority, e.g. 'kjsomaiya.ac.in' or 'localhost:4001'");
+      }
+      this.key = didWebKeyFromSeed(config.issuerSeed, config.didWebAuthority);
+    } else {
+      this.key = config.issuerSeed ? holderKeyFromSeed(config.issuerSeed) : createHolderKey();
+    }
     this.name = config.name;
     this.baseUrl = config.baseUrl.replace(/\/$/, "");
     this.statusListId = config.statusListId ?? "1";
@@ -53,6 +83,11 @@ export class IssuerService {
 
   get did(): string {
     return this.key.did;
+  }
+
+  /** The DID Document to serve at /.well-known/did.json — only meaningful in did:web mode. */
+  get didWebDocument(): DidWebDocument | undefined {
+    return this.did.startsWith("did:web:") ? buildDidWebDocument(this.key) : undefined;
   }
 
   get statusListUrl(): string {

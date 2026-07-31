@@ -16,6 +16,8 @@ export type { Json } from "./crypto/canonicalize.js";
 
 // DID
 export * from "./did/didKey.js";
+export * from "./did/didWeb.js";
+export * from "./did/multikey.js";
 
 // Verifiable Credentials
 export * from "./vc/types.js";

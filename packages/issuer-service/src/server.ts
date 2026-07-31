@@ -6,7 +6,8 @@
  *   POST /credential           -> holder redeems an offer, receives VC + disclosures
  *   GET  /status/:id           -> herd-privacy status list (served via CDN in prod)
  *   POST /admin/revoke         -> flip a credential's status bit
- *   GET  /.well-known/did.json -> issuer DID document (did:key form for demo)
+ *   GET  /.well-known/did.json -> issuer DID document (did:key or did:web form,
+ *                                  per ISSUER_DID_METHOD — Fix 3)
  *   GET  /health
  *
  * NOTE: admin endpoints are open in this dev server; in production they sit
@@ -21,16 +22,26 @@ const BASE_URL = process.env.BASE_URL ?? `http://localhost:${PORT}`;
 
 // Persistent signing identity. Throws in production if ISSUER_SEED is unset.
 const issuerSeed = resolveIssuerSeed(process.env);
-const issuer = new IssuerService({
-  name: process.env.ISSUER_NAME ?? "KJ Somaiya (dev)",
-  baseUrl: BASE_URL,
-  ...(issuerSeed ? { issuerSeed } : {}),
-});
 if (!issuerSeed) {
   console.warn(
     "[issuer] WARNING: no ISSUER_SEED set — using an EPHEMERAL key. The issuer DID will change on restart and every credential issued this run will stop verifying. Set ISSUER_SEED for a stable identity.",
   );
 }
+
+// did:web identity (Fix 3): the issuer proves control of a real domain instead
+// of self-asserting a did:key. Requires a persistent seed — see issuer.ts.
+const didMethod = process.env.ISSUER_DID_METHOD === "web" ? "web" : "key";
+const didWebAuthority = process.env.ISSUER_DID_WEB_AUTHORITY;
+if (didMethod === "web" && !didWebAuthority) {
+  throw new Error("ISSUER_DID_METHOD=web requires ISSUER_DID_WEB_AUTHORITY (e.g. 'kjsomaiya.ac.in')");
+}
+
+const issuer = new IssuerService({
+  name: process.env.ISSUER_NAME ?? "KJ Somaiya (dev)",
+  baseUrl: BASE_URL,
+  ...(issuerSeed ? { issuerSeed } : {}),
+  ...(didMethod === "web" ? { didMethod: "web" as const, didWebAuthority: didWebAuthority! } : {}),
+});
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
@@ -40,8 +51,15 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/.well-known/did.json", (_req, res) => {
+  if (issuer.didWebDocument) {
+    // did:web mode: this response IS the proof of identity — a verifier that
+    // resolves did:web:<this-domain> fetches exactly this document.
+    return res.json(issuer.didWebDocument);
+  }
+  // did:key mode: the DID already encodes the key; this document is a
+  // convenience mirror, not a trust anchor (unlike the did:web branch above).
   const body = issuer.did.slice("did:key:".length);
-  res.json({
+  return res.json({
     id: issuer.did,
     verificationMethod: [
       {

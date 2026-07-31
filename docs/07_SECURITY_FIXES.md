@@ -104,6 +104,106 @@ New regression tests in `packages/trust-registry/test/adminAuth.test.ts`:
 
 ---
 
+## Fix 3 — did:web issuer identity + hybrid resolver
+
+**Audit gap:** issuer identity was `did:key`-only — a self-generated key where
+the key *is* the identifier. Anyone can mint one; the name "KJ Somaiya" existed
+only as a label in the trust registry, never cryptographically bound to the
+institution. This is the direct answer to "how does an issuer prove its name
+isn't fake" — Fixes 1/2/4 make the *registry* trustworthy; this fix makes the
+*issuer's identity itself* prove domain control.
+**Files:** `packages/core/src/did/multikey.ts` (new), `packages/core/src/did/didWeb.ts`
+(new), `packages/issuer-service/src/issuer.ts`, `packages/issuer-service/src/server.ts`,
+`packages/verifier-sdk/src/didWebResolver.ts` (new), `.env.example`
+
+### The problem
+
+`did:key:z6Mk…` is self-asserting: the DID string itself contains the public
+key, so anyone can generate a valid one in milliseconds. Nothing about the
+identifier ties it to a real-world institution — that binding lived entirely in
+a registry entry's `name` field, written by a human operator (Fix 2 makes that
+write *authenticated*, but it's still a manual assertion, not a proof).
+
+### The change
+
+**Identity: did:web.** An issuer can now be configured with
+`didMethod: "web"` + a `didWebAuthority` (e.g. `kjsomaiya.ac.in`). Its DID
+becomes `did:web:kjsomaiya.ac.in`, and `/.well-known/did.json` serves a real DID
+Document containing its Ed25519 key. Resolving this DID means *fetching it from
+the institution's own domain* — impersonating the name now requires controlling
+that domain, not registering a string. did:web **requires** a persistent seed
+(Fix 4): an identity bound to a domain cannot regenerate on restart.
+
+**Resolution: a hybrid policy, not a forced choice.** A verifier's registry
+entry can carry a *pinned* key (`publicKeyMultibase`, offline-safe) alongside
+the did:web identity. `DidWebResolver` decides where the key bytes come from:
+
+| Policy | Key source | Registry membership check |
+|---|---|---|
+| `cached` | pinned key only | **always mandatory, in every policy** |
+| `liveWithFallback` (default) | fetch live; fall back to pinned if unreachable | ″ |
+| `liveRequired` | fetch only; fails closed if unreachable | ″ |
+
+Critically, **the registry allow-list is never bypassed by any policy** — only
+the *source of the key bytes* changes. A verifier cannot configure "trust
+whatever the live domain says" instead of the registry, because that would
+reopen the lookalike-domain attack (`kjsomaiya-verify.com` gets a perfectly
+valid did:web too; only the registry knows which domain is real).
+
+**Mismatch fails closed.** If a live-fetched key disagrees with the registry's
+pinned key — a rotated key the registry hasn't caught up to, or a spoof — the
+resolver does not guess. It returns no key at all, so verification rejects with
+"issuer key unavailable" rather than silently trusting either candidate.
+
+**Freshness without per-check network chatter.** Live results are cached with a
+TTL (default 1h) so verification doesn't fetch on every single presentation —
+a per-check fetch would let the issuer's server log "someone verified my DID
+just now" (server access logs, not "which holder" — far weaker than the
+phone-call leak Fix-1-era design already avoids, but unnecessary chatter worth
+not generating).
+
+`refreshRegistrySnapshot(snapshot, resolver)` is the integration point: it
+runs *before* constructing the `TrustRegistryClient` handed to
+`verifyPresentation` — the same pattern already used for pre-fetching
+`statusLists` — so the core synchronous verification pipeline needed **zero
+changes**.
+
+### Verification
+
+- 27 new tests, **all exercising real code paths — no mocked crypto, and the
+  network tests use real local HTTP servers, not a mocked `fetch`**:
+  - `packages/core/test/didWeb.test.ts` (12) — DID↔URL encoding (including the
+    percent-encoding edge case a first draft got wrong and this caught),
+    document build/parse, deterministic key derivation.
+  - `packages/verifier-sdk/test/didWebResolver.test.ts` (9) — all three
+    policies, mismatch detection, TTL caching (asserts the second resolve makes
+    zero network calls), and an end-to-end case tracing a mismatch through
+    `refreshRegistrySnapshot` into `TrustRegistryClient.resolveIssuerKey`
+    returning `undefined` while `isTrustedIssuer` stays `true` (proving
+    membership is never affected by a key mismatch).
+  - `packages/issuer-service/test/didWebIssuer.test.ts` (6) — did:web identity
+    derivation, the persistent-seed and authority requirements, and that the
+    served document's key round-trips to the issuer's actual signing key.
+- **Live end-to-end smoke test**, not just units: booted the real issuer HTTP
+  server with `ISSUER_DID_METHOD=web`, confirmed `/.well-known/did.json` served
+  a correct document, then pointed the real `DidWebResolver` (no pinned key —
+  pure live bootstrap) at it and confirmed it resolved the exact signing key
+  over an actual network request.
+- `npm run demo` (the existing did:key e2e path) still passes unchanged —
+  did:web is additive, not a replacement.
+
+### Honest limit (unchanged by this fix, and won't be closed by any fix)
+
+did:web proves **control of a domain**, not that the domain *is* the real
+institution. `kjsomaiya.ac.in` vs a lookalike `kjsomaiya-verify.com` both
+produce a perfectly valid did:web identity. That distinction is — and can only
+be — the trust registry's job: curating which *exact* domains are genuine. The
+finished picture is two halves working together: **did:web proves who controls
+a domain; the registry says which domains are real institutions.** Neither
+alone is sufficient; this fix completes the pairing that Fix 2 started.
+
+---
+
 ## Fix 4 — Stable issuer key
 
 **Audit finding:** ephemeral issuer key (Medium). Also the prerequisite for the
@@ -167,11 +267,14 @@ These landed alongside the fixes and are part of the same hardening pass:
 ## Overall verification
 
 - `npm run typecheck` — clean across the monorepo.
-- `npm test` — **62/62 pass**, including 10 new regression tests (2 fail-closed,
-  2 registry-auth, 6 stable-key).
+- `npm test` — **89/89 pass**, including 37 new regression tests since the first
+  two fixes (2 fail-closed, 2 registry-auth, 6 stable-key, 27 did:web/resolver).
 - Live registry returns 503 / 401 / 200 as tabled above.
+- Live did:web loop: real issuer server → real HTTP fetch → real resolver →
+  correct key, over an actual network request.
 - Demo happy path verifies and discloses only `degree`; all six attacks are still
-  rejected with the expected reason strings.
+  rejected with the expected reason strings; `npm run demo` (did:key path)
+  unaffected by the did:web work.
 
 ---
 
@@ -186,7 +289,7 @@ These landed alongside the fixes and are part of the same hardening pass:
 | 3 | Issuer service mints credentials without auth | Critical | ⛔ Open — planned |
 | 5 | `verifyInclusion` validates against the proof's own root | High | ⛔ Open — planned |
 | — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
-| — | `did:web` issuer identity (domain-proof of name) | — | ⛔ Open — "Fix 3", the anti-impersonation fix |
+| — | `did:web` issuer identity (domain-proof of name) | — | ✅ Fixed (Fix 3) |
 
 ### The impersonation-chain fixes (prioritised track)
 
@@ -197,11 +300,11 @@ scammer from registering a fake institution name:
 |---|---|---|---|
 | 1 | Fail-closed verifier defaults | ~2h | ✅ Done |
 | 2 | Authenticate registry writes | ~1h | ✅ Done |
-| 3 | `did:web` issuer + resolver (domain proves the name) | ~1 day | ⛔ Next (needs a decision: registry-pinned key vs live domain fetch) |
+| 3 | `did:web` issuer + resolver (domain proves the name) | ~1 day | ✅ Done — hybrid `liveWithFallback` policy, mismatch fails closed, registry membership always mandatory |
 | 4 | Stable issuer key (prerequisite for #3) | ~1h | ✅ Done |
 
-> Honest limit to keep in mind for #3: `did:web` proves *control of a domain*,
-> not that the domain is the real institution (`kjsomaiya.ac.in` vs
-> `kjsomaiya-verify.com`). The end state is cryptography proving domain control
-> **plus** the registry curating which domains are genuine — two halves, both
-> required.
+All four impersonation-chain fixes are complete. Honest limit that remains true
+regardless: `did:web` proves *control of a domain*, not that the domain is the
+real institution (`kjsomaiya.ac.in` vs `kjsomaiya-verify.com`). Cryptography
+proves domain control; the registry curates which domains are genuine — two
+halves, both required, both now in place.
