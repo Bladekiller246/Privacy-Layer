@@ -8,13 +8,21 @@
  * are resolved by the holder revealing the receipt and proving inclusion.
  *
  * Endpoints:
- *   POST /consent   { leafHex }   -> { index, root, proof }
- *   GET  /root                    -> { size, root }   (fed to the anchor contract)
- *   GET  /proof/:index            -> inclusion proof
+ *   POST /consent   { leafHex }                    -> { index, root, proof }
+ *   GET  /root                                     -> { size, root }   (fed to the anchor contract)
+ *   GET  /proof/:index                             -> inclusion proof
+ *   POST /verify     { leafHex, proof, expectedRoot } -> { verified }
  *   GET  /health
+ *
+ * NOTE on this MerkleLog: `.proof()` always recomputes against the CURRENT
+ * leaf set, so a proof cached from an earlier POST /consent response becomes
+ * STALE once more entries are appended (the tree structure above the leaf
+ * shifts) — this implementation has no consistency-proof support for a
+ * growing log. Fetch a fresh proof from GET /proof/:index if verification
+ * against a current root unexpectedly fails.
  */
 import express from "express";
-import { MerkleLog, hexToBytes, verifyInclusion } from "@privacylayer/core";
+import { MerkleLog, hexToBytes, verifyInclusion, type InclusionProof } from "@privacylayer/core";
 
 const PORT = Number(process.env.PORT ?? 4002);
 const log = new MerkleLog();
@@ -46,13 +54,22 @@ app.get("/proof/:index", (req, res) => {
   return res.json(log.proof(index));
 });
 
-// Optional convenience: verify a proof server-side (holders can also do this offline).
+/**
+ * Optional convenience: verify a proof server-side (holders can also do this
+ * offline). `expectedRoot` is REQUIRED from the caller — this endpoint never
+ * substitutes its own current `log.root()` on the caller's behalf. Silently
+ * doing so would (a) reintroduce an implicit trust decision the caller never
+ * made, and (b) be outright wrong once the log has grown past the proof's
+ * original tree size (see the file-level note above): the caller should
+ * supply whichever root they actually trust — a value fetched from GET
+ * /root earlier, or eventually an on-chain-anchored root.
+ */
 app.post("/verify", (req, res) => {
-  const { leafHex, proof } = req.body ?? {};
-  if (typeof leafHex !== "string" || typeof proof !== "object") {
-    return res.status(400).json({ error: "leafHex and proof required" });
+  const { leafHex, proof, expectedRoot } = req.body ?? {};
+  if (typeof leafHex !== "string" || typeof proof !== "object" || proof === null || typeof expectedRoot !== "string") {
+    return res.status(400).json({ error: "leafHex, proof, and expectedRoot are all required" });
   }
-  return res.json({ verified: verifyInclusion(hexToBytes(leafHex), proof) });
+  return res.json({ verified: verifyInclusion(hexToBytes(leafHex), proof as InclusionProof, expectedRoot) });
 });
 
 if (process.env.NODE_ENV !== "test") {

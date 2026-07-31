@@ -229,9 +229,12 @@ export class DemoSession {
     const leaf = hexToBytes(this.lastReceiptLeafHex);
     const index = this.consentLog.append(leaf);
     const proof = this.consentLog.proof(index);
-    const verified = verifyInclusion(leaf, proof);
+    const root = this.consentLog.root();
+    // expectedRoot comes from OUR OWN log instance, not from `proof` — this is
+    // the trusted-source distinction the security fix requires.
+    const verified = verifyInclusion(leaf, proof, root);
     this.lastConsentProofOk = verified;
-    return { index, root: this.consentLog.root(), verified };
+    return { index, root, verified };
   }
 
   ageProof(dobISO: string): { qualifies: boolean; threshold: number; publicInputs: Record<string, string> } {

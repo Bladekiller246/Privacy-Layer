@@ -34,7 +34,13 @@ export interface InclusionProof {
   leafIndex: number;
   treeSize: number;
   steps: ProofStep[];
-  /** hex root the proof was generated against */
+  /**
+   * hex root the proof was generated against — informational only, set by
+   * `MerkleLog.proof()` from its own trusted state. When a proof travels over
+   * an untrusted channel (e.g. an HTTP request body) this field is
+   * attacker-controlled and MUST NOT be used as the verification target —
+   * see `verifyInclusion`'s `expectedRoot` parameter.
+   */
   root: string;
 }
 
@@ -91,12 +97,23 @@ export class MerkleLog {
   }
 }
 
-/** Stateless verification of an inclusion proof for given leaf data. */
-export function verifyInclusion(leafData: Uint8Array, proof: InclusionProof): boolean {
+/**
+ * Stateless verification of an inclusion proof for given leaf data.
+ *
+ * SECURITY: `expectedRoot` MUST come from a source the caller independently
+ * trusts (their own `MerkleLog` instance, a value fetched from `GET /root`
+ * ahead of time, or eventually the on-chain-anchored root) — NEVER from
+ * `proof.root`. A proof is just a JSON object; if it travels over the
+ * network, an attacker can set `root` to whatever value makes their forged
+ * `steps` self-consistent. Checking a proof against its own `root` field
+ * proves nothing — it's exactly as meaningful as an ID card that vouches for
+ * its own photo.
+ */
+export function verifyInclusion(leafData: Uint8Array, proof: InclusionProof, expectedRoot: string): boolean {
   let hash = hashLeaf(leafData);
   for (const step of proof.steps) {
     const sibling = hexToBytes(step.sibling);
     hash = step.siblingRight ? hashNode(hash, sibling) : hashNode(sibling, hash);
   }
-  return bytesToHex(hash) === proof.root;
+  return bytesToHex(hash) === expectedRoot;
 }

@@ -82,6 +82,7 @@ test("consent receipt commits into transparency log with provable inclusion", ()
   }
 
   const proof = log.proof(2);
-  assert.equal(verifyInclusion(leaves[2]!, proof), true);
-  assert.equal(verifyInclusion(leaves[3]!, proof), false);
+  const root = log.root();
+  assert.equal(verifyInclusion(leaves[2]!, proof, root), true);
+  assert.equal(verifyInclusion(leaves[3]!, proof, root), false);
 });

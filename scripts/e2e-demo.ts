@@ -87,7 +87,7 @@ const leaf = hexToBytes(response.receiptLogLeafHex);
 const idx = consentLog.append(leaf);
 const inclusion = consentLog.proof(idx);
 ok(`Consent receipt hash appended to transparency log (leaf ${idx})`);
-info(`Inclusion proof verifies: ${verifyInclusion(leaf, inclusion)}`);
+info(`Inclusion proof verifies: ${verifyInclusion(leaf, inclusion, consentLog.root())}`);
 info(`Root to anchor on-chain: ${consentLog.root().slice(0, 24)}…  (no per-user data)`);
 
 // ── 5. Verifier verifies everything ─────────────────────────────────────────

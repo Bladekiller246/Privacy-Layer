@@ -301,6 +301,94 @@ New regression tests in `packages/issuer-service/test/adminAuth.test.ts` (4):
 
 ---
 
+## Fix 6 — `verifyInclusion` requires a trusted root, not the proof's own field
+
+**Audit finding:** #5 (`verifyInclusion` validates against the proof's own supplied root).
+**Files:** `packages/core/src/merkle/merkleTree.ts`, `packages/consent-manager/src/server.ts`,
+`packages/core/test/merkle.test.ts`, `packages/core/test/statusAndConsent.test.ts`,
+`packages/consent-manager/test/verify.test.ts` (new), `apps/demo-web/src/demo.ts`,
+`scripts/e2e-demo.ts`, `scripts/audit-poc2.ts`
+
+### The problem
+
+```ts
+export function verifyInclusion(leafData: Uint8Array, proof: InclusionProof): boolean {
+  let hash = hashLeaf(leafData);
+  for (const step of proof.steps) { /* recompute the chain */ }
+  return bytesToHex(hash) === proof.root;   // <-- proof.root is PART OF proof
+}
+```
+
+`proof.root` is attacker-controlled whenever a proof travels over an untrusted
+channel (an HTTP request body, most concretely). Checking a recomputed hash
+against a field *inside the same object being checked* proves only that the
+proof is internally self-consistent — not that it corresponds to any real log.
+`scripts/audit-poc2.ts` demonstrated the exact attack: fabricate a leaf that
+was never logged, set `proof.root` to that leaf's own hash with zero real
+Merkle steps, and it "verified" every time. Concretely, this meant a forged
+consent receipt — "the holder consented to X" — could be fabricated and would
+pass the consent-manager's own `/verify` convenience endpoint, which passed a
+client-supplied `proof` straight into the old function with no independent
+root of its own.
+
+### The change
+
+- `verifyInclusion(leafData, proof, expectedRoot)` — `expectedRoot` is now a
+  **required** third parameter. The function checks the recomputed hash
+  against exactly that value and nothing inside `proof`. `InclusionProof.root`
+  still exists (set by `MerkleLog.proof()` from its own trusted state — useful
+  metadata) but its docstring now says explicitly: never use this as the
+  verification target.
+- **`packages/consent-manager`'s `POST /verify`** — the actual network-facing
+  instance of this bug — now requires the caller to supply `expectedRoot` in
+  the request body (400 if omitted). It deliberately does **not** silently
+  substitute the server's own current `log.root()`: doing so would (a)
+  reintroduce an implicit trust decision the caller never made, and (b) be
+  outright *wrong* once the log has grown past the proof's original tree
+  size — see the honest limitation below.
+- Every other call site (`demo.ts`, `e2e-demo.ts`, both core test files)
+  updated to pass the caller's own trusted root — in every case, the caller
+  already had a `MerkleLog` instance of its own and could call `.root()`
+  directly; none needed new plumbing.
+
+### Honest limitation surfaced while implementing this
+
+`MerkleLog.proof()` always recomputes against the **current** leaf array, so a
+proof cached from an earlier `POST /consent` response goes stale once the log
+grows further — the tree structure above the leaf shifts as siblings change.
+This implementation has **no consistency-proof support** (the RFC 6962
+mechanism for proving an older tree is a prefix of a newer one). That's why
+`/verify` requires the caller to state `expectedRoot` explicitly rather than
+the server picking its own current root: the server silently assuming "my
+current root is what you meant" would produce false rejections for genuinely
+included leaves once other consent events had been appended since. This is a
+distinct, pre-existing design limitation from the root-forgery bug this fix
+closes — worth fixing separately if this log is expected to grow continuously
+in production (fetch a fresh proof via `GET /proof/:index` before verifying,
+or add real consistency-proof support).
+
+### Verification
+
+- `scripts/audit-poc2.ts` rewritten to show both directions: the forged proof
+  now returns `false` against the real trusted root, and a genuine proof still
+  returns `true` — confirming the fix closes the hole without breaking real
+  verification.
+- New test in `packages/core/test/merkle.test.ts`: *a forged proof.root does
+  not help — verification checks the CALLER's expectedRoot, not the proof's
+  own field* — the permanent regression test for finding #5.
+- New `packages/consent-manager/test/verify.test.ts` (6 tests, real HTTP
+  server): genuine proof verifies; missing `expectedRoot` → 400; a fabricated
+  proof.root does NOT make a forged proof verify; a genuine proof is rejected
+  against a *wrong* `expectedRoot` (proving the caller's stated root is what's
+  actually authoritative); out-of-range proof lookup → 404.
+- Live, real server: `POST /consent` → `POST /verify` with the correct root →
+  `verified:true`; same proof against a wrong root → `verified:false`; no
+  `expectedRoot` supplied → `400`.
+- `npm run demo` unaffected — its consent-anchoring step now passes its own
+  `consentLog.root()`, unchanged in observable behavior.
+
+---
+
 ## Supporting changes (same batch)
 
 These landed alongside the fixes and are part of the same hardening pass:
@@ -325,13 +413,16 @@ These landed alongside the fixes and are part of the same hardening pass:
 ## Overall verification
 
 - `npm run typecheck` — clean across the monorepo.
-- `npm test` — **93/93 pass**, including 41 new regression tests since the first
-  two fixes (2 fail-closed, 2 registry-auth, 6 stable-key, 27 did:web/resolver,
-  4 issuer admin-auth).
+- `npm test` — **100/100 pass**, including 48 new regression tests since the
+  first two fixes (2 fail-closed, 2 registry-auth, 6 stable-key,
+  27 did:web/resolver, 4 issuer admin-auth, 7 Merkle-root trust).
 - Live registry and live issuer service both return 503 / 401 / 200 as tabled
   above; `POST /credential` confirmed working with **no** auth header at all.
 - Live did:web loop: real issuer server → real HTTP fetch → real resolver →
   correct key, over an actual network request.
+- Live consent-manager: `POST /verify` returns `true` for a genuine proof
+  against the correct root, `false` against a wrong root, and `400` when
+  `expectedRoot` is omitted.
 - Demo happy path verifies and discloses only `degree`; all six attacks are still
   rejected with the expected reason strings; `npm run demo` (did:key path)
   unaffected by the did:web work.
@@ -347,7 +438,7 @@ These landed alongside the fixes and are part of the same hardening pass:
 | 6 | Revocation fails open when list omitted | High | ✅ Fixed (Fix 1) |
 | 1 | Credentials are bearer tokens (no holder binding) | Critical | ⛔ Open — needs a design decision on link secrets (BBS+). `scripts/audit-poc.ts` still demonstrates it. |
 | 3 | Issuer service mints credentials without auth | Critical | ✅ Fixed (Fix 5) — `/credential-offer` and `/admin/revoke` gated; `/credential` intentionally left open, see Fix 5 for why |
-| 5 | `verifyInclusion` validates against the proof's own root | High | ⛔ Open — planned |
+| 5 | `verifyInclusion` validates against the proof's own root | High | ✅ Fixed (Fix 6) — caller must supply a trusted `expectedRoot`; see Fix 6 for the adjacent consistency-proof limitation this surfaced |
 | — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
 | — | `did:web` issuer identity (domain-proof of name) | — | ✅ Fixed (Fix 3) |
 
