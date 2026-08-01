@@ -34,5 +34,8 @@
     "@types/node": "^22.10.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
+  },
+  "overrides": {
+    "fsevents": "^2.3.3"
   }
 }
