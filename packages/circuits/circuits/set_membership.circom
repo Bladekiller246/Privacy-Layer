@@ -1,7 +1,11 @@
 pragma circom 2.1.6;
 
-include "../node_modules/circomlib/circuits/poseidon.circom";
-include "../node_modules/circomlib/circuits/comparators.circom";
+// Resolved through the circom/circomspect/zkFuzz library search path (`-l` /
+// `-L`), NOT a relative path: npm hoists circomlib to the workspace root, so
+// `../node_modules` only exists on some machines (it does not on a clean CI
+// checkout). See scripts/build.sh and .github/workflows/ci.yml.
+include "circomlib/circuits/poseidon.circom";
+include "circomlib/circuits/comparators.circom";
 
 /*
  * set_membership — prove a private attribute (e.g. nationality, employer id,

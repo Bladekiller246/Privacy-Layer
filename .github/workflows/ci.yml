@@ -5,13 +5,24 @@ on:
     branches: [main, master]
   pull_request:
 
+# A new push supersedes the runs still queued for the same ref. The circuits
+# job is the expensive one (Rust tool builds + a phase-2 ceremony), so not
+# paying for it twice matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   node:
     name: typecheck + test (Node)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -34,24 +45,38 @@ jobs:
     # ("system specific... not recommended"; see packages/circuits/README.md).
     # Add a `docker run veridise/picus` step once a Docker-capable runner is
     # available; nothing else in this job depends on it.
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
 
-      - name: Cache Rust circuit tooling (circom, circomspect, zkfuzz)
-        uses: actions/cache@v4
+      # Only the two tools that MUST be built from source live here. A hit
+      # turns ~4 minutes of `cargo install` into ~0s; the `command -v` guards
+      # below are what consume it. Bump the key when either tool is upgraded —
+      # it is the only thing that invalidates the cache.
+      - name: Cache cargo-built circuit tooling (circomspect, zkfuzz)
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin
-          key: circuit-tools-${{ runner.os }}-circom2.2.3-circomspect0.9-zkfuzz1
+          key: circuit-tools-${{ runner.os }}-circomspect0.9.0-zkfuzz-main-1
 
-      - name: Install circom (compiler)
-        run: command -v circom || cargo install --git https://github.com/iden3/circom --tag v2.2.3
+      - name: Install circom (pinned prebuilt binary)
+        # iden3 publishes a Linux binary per release, so building the compiler
+        # from source (~2 min) is pure waste. Pinned to the same v2.2.3 the
+        # source build used. Kept out of ~/.cargo/bin on purpose: it is not
+        # part of the cached-tools key.
+        run: |
+          curl -sL --fail -o "$RUNNER_TEMP/circom" \
+            https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64
+          sudo install -m 0755 "$RUNNER_TEMP/circom" /usr/local/bin/circom
+          circom --version
 
       - name: Install circomspect (static under-constraint lint)
+        # No prebuilt binaries are published for circomspect — source only.
         run: command -v circomspect || cargo install circomspect
 
       - name: Install zkFuzz (mutation fuzzer)
@@ -61,23 +86,52 @@ jobs:
           cargo install --path /tmp/zkfuzz
 
       - name: Circomspect (static under-constraint lint)
-        # No severity flag needed: circomspect exits non-zero on ANY reported
-        # finding (warning or error) by default, which is exactly the gate
-        # behavior wanted here. --allow suppresses specific result IDs, not
-        # severity levels — not what "fail the build on warnings" needs.
-        run: circomspect packages/circuits/circuits/*.circom
+        # No severity flag: circomspect exits non-zero on ANY reported finding
+        # (warning or error), which is exactly the gate behavior wanted here.
+        # Findings are filtered to the files passed on the command line, so
+        # circomlib's own templates cannot break the gate.
+        #
+        # -L: circomlib is resolved through the library search path, matching
+        # build.sh's `circom -l` paths. npm normally hoists it to the workspace
+        # root; the package-local dir is only added when it actually exists, so
+        # a non-hoisted install still works.
+        #
+        # -a CS0017 ("Intermediate signals should typically occur in at least
+        # two separate constraints") is the ONLY suppressed pass, and only
+        # because of the deliberate public-input binding in both circuits:
+        # `nonceSq <== nonce * nonce` exists precisely to keep `nonce` /
+        # `audienceHash` in the constraint system so the optimiser cannot strip
+        # them (04_SECURITY_HARDENING V4). A single-constraint intermediate is
+        # the whole point there, so CS0017 is a false positive for it. Every
+        # other circomspect pass still fails the build.
+        run: |
+          LIBS="-L node_modules"
+          if [ -d packages/circuits/node_modules ]; then
+            LIBS="$LIBS -L packages/circuits/node_modules"
+          fi
+          circomspect $LIBS -a CS0017 packages/circuits/circuits/*.circom
 
       - name: Compile circuits
         run: bash packages/circuits/scripts/build.sh
 
+      - name: Cache the Powers-of-Tau file
+        id: ptau-cache
+        uses: actions/cache@v6
+        with:
+          path: packages/circuits/build/pot.ptau
+          key: ptau-hez-final-14
+
       - name: Fetch a public Powers-of-Tau (phase 1 — never a self-run ceremony)
-        # Official source per snarkjs' own README; _10 (2^10 = 1024 max
-        # constraints) comfortably covers both circuits (35 and small
-        # Merkle-depth constraint counts) without downloading a huge file.
+        if: steps.ptau-cache.outputs.cache-hit != 'true'
+        # Official source per snarkjs' own README. Size is dictated by the
+        # LARGER circuit: set_membership is a depth-20 Poseidon Merkle proof =
+        # 4863 constraints (age_gte is only 35), so phase 1 must cover 2^13;
+        # _14 (16384) is the next published file up and leaves headroom, at a
+        # 19 MB download.
         run: |
           mkdir -p packages/circuits/build
           curl -sL --fail -o packages/circuits/build/pot.ptau \
-            https://storage.googleapis.com/zkevm/ptau/powersOfTau28_hez_final_10.ptau
+            https://storage.googleapis.com/zkevm/ptau/powersOfTau28_hez_final_14.ptau
 
       - name: Phase-2 ceremony (dev contribution — see ceremony.sh for the production process)
         run: bash packages/circuits/scripts/ceremony.sh
@@ -86,6 +140,10 @@ jobs:
         run: node --import tsx packages/circuits/scripts/prove.mjs
 
       - name: zkFuzz mutation fuzzing
+        # Bounded on purpose: zkFuzz's genetic search has no natural stopping
+        # point, and set_membership is 4863 constraints. Without this a runaway
+        # search would sit on a runner for hours instead of failing visibly.
+        timeout-minutes: 20
         # Same -l library search paths as build.sh's circom invocation — both
         # circuits include circomlib, which zkFuzz needs to resolve too.
         run: |
@@ -101,8 +159,9 @@ jobs:
     defaults:
       run:
         working-directory: packages/contracts
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - uses: foundry-rs/foundry-toolchain@v1
@@ -118,9 +177,10 @@ jobs:
   supply-chain:
     name: dependency audit + SBOM
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -129,7 +189,8 @@ jobs:
         run: npm audit --audit-level=high || true
       - name: Generate CycloneDX SBOM
         run: npx @cyclonedx/cyclonedx-npm --output-file sbom.json || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom.json
+          if-no-files-found: warn

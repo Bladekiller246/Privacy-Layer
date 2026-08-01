@@ -11,6 +11,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build"
 mkdir -p "$OUT"
 
+# `npm run build -w @privacylayer/circuits` puts the workspace bin dirs on PATH;
+# a direct `bash scripts/build.sh` (what CI does) does not. Add them so snarkjs
+# resolves either way. npm hoists to the workspace root, hence both paths.
+export PATH="$ROOT/node_modules/.bin:$ROOT/../../node_modules/.bin:$PATH"
+
 for name in age_gte set_membership; do
   echo "==> compiling $name"
   circom "$ROOT/circuits/$name.circom" \

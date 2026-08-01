@@ -16,6 +16,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build"
 PTAU="${PTAU:-$OUT/pot.ptau}"
 
+# Same reason as build.sh: `bash scripts/ceremony.sh` (CI) does not get the npm
+# workspace bin dirs on PATH the way `npm run ceremony` does.
+export PATH="$ROOT/node_modules/.bin:$ROOT/../../node_modules/.bin:$PATH"
+
 if [[ ! -f "$PTAU" ]]; then
   echo "ERROR: $PTAU not found. Download a public Powers-of-Tau file first." >&2
   echo "See https://github.com/iden3/snarkjs#7-prepare-phase-2" >&2

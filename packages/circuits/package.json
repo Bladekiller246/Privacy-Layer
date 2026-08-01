@@ -20,7 +20,7 @@
     "ceremony": "bash scripts/ceremony.sh",
     "prove": "node scripts/prove.mjs",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
-    "audit:circuits": "circomspect circuits/*.circom || echo 'install circomspect + picus + zkfuzz for the full gate (see README)'"
+    "audit:circuits": "circomspect -L ../../node_modules -L node_modules -a CS0017 circuits/*.circom || echo 'install circomspect + picus + zkfuzz for the full gate (see README)'"
   },
   "dependencies": {
     "poseidon-lite": "^0.3.0"

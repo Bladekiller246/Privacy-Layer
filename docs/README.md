@@ -12,6 +12,10 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 | [03_RESEARCH_SURVEY.md](03_RESEARCH_SURVEY.md) | 60-entry survey of papers/SoKs/standards + consolidated gap analysis (G1–G12) mapped to design decisions |
 | [04_SECURITY_HARDENING.md](04_SECURITY_HARDENING.md) | Threat model (STRIDE + LINDDUN), 18 exploit/backdoor classes found in the original design and their fixes, ceremony design, secure SDLC gates, residual risks |
 | [05_TECH_STACK.md](05_TECH_STACK.md) | **Final production tech stack** with justifications and deck-correction table |
+| [06_DEGREE_TRUST_PERSPECTIVE.md](06_DEGREE_TRUST_PERSPECTIVE.md) | Candid perspective piece: does the degree-credential trust model actually hold up? |
+| [07_SECURITY_FIXES.md](07_SECURITY_FIXES.md) | Running log of security fixes applied to the code, each with the problem, the change, and verification evidence |
+| [08_AGE_AND_LOGIN_IDENTITY.md](08_AGE_AND_LOGIN_IDENTITY.md) | Deep-dive report on the two headline use cases: age verification and decentralized login |
+| [09_IMPROVEMENT_BACKLOG.md](09_IMPROVEMENT_BACKLOG.md) | **What's missing or wrong in the code right now** — prioritized backlog of what to implement, what to change, and what's merely worth improving |
 
 ## The five headline corrections from the deck
 
