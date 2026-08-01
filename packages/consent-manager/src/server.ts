@@ -12,6 +12,14 @@
  *   GET  /root                                     -> { size, root }   (fed to the anchor contract)
  *   GET  /proof/:index                             -> inclusion proof
  *   POST /verify     { leafHex, proof, expectedRoot } -> { verified }
+ *   POST /anchor                                   -> anchor the CURRENT root
+ *                                                      on-chain (only if ANCHOR_*
+ *                                                      env is set) — an on-demand
+ *                                                      stand-in for the "batching
+ *                                                      job" described above; call
+ *                                                      it from an external
+ *                                                      scheduler for the real
+ *                                                      hourly-batch behavior.
  *   GET  /health
  *
  * NOTE on this MerkleLog: `.proof()` always recomputes against the CURRENT
@@ -23,10 +31,14 @@
  */
 import express from "express";
 import { MerkleLog, hexToBytes, verifyInclusion, type InclusionProof } from "@privacylayer/core";
+import { AnchorClient, anchorClientOptionsFromEnv } from "@privacylayer/anchor-client";
 
 const PORT = Number(process.env.PORT ?? 4002);
 const log = new MerkleLog();
 const leaves: Uint8Array[] = [];
+
+const anchorOptions = anchorClientOptionsFromEnv(process.env);
+const anchorClient = anchorOptions ? new AnchorClient(anchorOptions) : undefined;
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -72,8 +84,31 @@ app.post("/verify", (req, res) => {
   return res.json({ verified: verifyInclusion(hexToBytes(leafHex), proof as InclusionProof, expectedRoot) });
 });
 
+app.post("/anchor", (_req, res) => {
+  if (!anchorClient) {
+    return res.status(503).json({
+      error: "on-chain anchoring is not configured: set ANCHOR_RPC_URL, ANCHOR_DEPLOYER_PRIVATE_KEY, ANCHOR_CONTRACT_ADDRESS",
+    });
+  }
+  if (log.size === 0) {
+    return res.status(400).json({ error: "nothing to anchor: the log is empty" });
+  }
+  const root = log.root();
+  anchorClient.anchorConsentRoot(root).then(
+    ({ epoch, txHash }) => res.json({ ok: true, root, epoch: epoch.toString(), txHash }),
+    (err: unknown) => res.status(502).json({ ok: false, error: `on-chain anchor failed: ${(err as Error).message}` }),
+  );
+});
+
 if (process.env.NODE_ENV !== "test") {
-  app.listen(PORT, () => console.log(`[consent-manager] listening on http://localhost:${PORT}`));
+  app.listen(PORT, () => {
+    console.log(`[consent-manager] listening on http://localhost:${PORT}`);
+    console.log(
+      anchorClient
+        ? "[consent-manager] on-chain anchoring ENABLED"
+        : "[consent-manager] on-chain anchoring DISABLED — set ANCHOR_RPC_URL/ANCHOR_DEPLOYER_PRIVATE_KEY/ANCHOR_CONTRACT_ADDRESS to enable",
+    );
+  });
 }
 
 export { app, log };

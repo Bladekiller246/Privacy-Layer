@@ -13,6 +13,7 @@
   "types": "./src/index.ts",
   "main": "./src/index.ts",
   "dependencies": {
+    "@privacylayer/circuits": "*",
     "@privacylayer/core": "*"
   },
   "scripts": {

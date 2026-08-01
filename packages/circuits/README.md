@@ -37,7 +37,26 @@ Circomspect  →  Picus (determinism/uniqueness)  →  zkFuzz  →  external aud
 ```
 
 No single tool is sufficient ([03_RESEARCH_SURVEY §4](../../docs/03_RESEARCH_SURVEY.md), papers 38–42).
-`npm run audit:circuits` runs the Circomspect step; wire the rest in CI.
+`npm run audit:circuits` runs the Circomspect step locally if it's installed.
+
+**CI status** (`.github/workflows/ci.yml`, `circuits` job):
+
+| Tool | Status |
+|---|---|
+| Circomspect (static under-constraint lint) | ✅ Wired — `cargo install circomspect`, fails the build on any finding |
+| Real compile → phase-2 ceremony → prove → verify round trip | ✅ Wired — a genuine end-to-end Groth16 regression test, not just a lint |
+| zkFuzz (mutation fuzzing) | ✅ Wired — `cargo install` from source (no published crate) |
+| Picus (formal uniqueness/determinism verification) | ⛔ **Not wired.** Veridise ships it as a Docker image and its own docs advise against building from source ("system specific... not recommended"). Add a `docker run veridise/picus` step once a Docker-capable runner is available. |
+
+Circomspect and zkFuzz install via plain `cargo install` on the `ubuntu-latest`
+runner CI actually uses — the standard, documented method for both. That
+install step itself was not exercised end-to-end in a from-scratch CI run as
+part of adding this gate (a local Windows dev machine hit an unrelated
+GNU-toolchain linker failure compiling *any* fresh crate, not specific to
+these tools); everything downstream of a successful install — the
+Circomspect invocation, the ptau URL, and the full
+compile/ceremony/prove/verify round trip — **was** verified against the real
+circuits. Confirm the `circuits` job goes green on its first real CI run.
 
 ## What runs without the toolchain
 

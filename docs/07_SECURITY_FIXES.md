@@ -389,6 +389,171 @@ or add real consistency-proof support).
 
 ---
 
+## Fix 7 — Poseidon replaces the wallet's weak nonce/audience hash
+
+**Files:** `packages/circuits/src/ageReference.ts`, `apps/wallet/src/walletCore.ts`
+
+### The problem
+
+`fieldFromString` (mapping a request's `nonce`/`audience` into a BN254 field
+element for the age_gte circuit's public inputs) was a non-cryptographic
+FNV-style fold. Collisions were easy to construct — which would let a Groth16
+age proof be bound to the wrong session/verifier, defeating the whole point of
+the nonce+audience public-input binding.
+
+### The change
+
+`fieldFromString` now does SHA-256(string) → reduce mod the BN254 field prime
+→ Poseidon over that single field element (`poseidon-lite`, zero transitive
+dependencies — swapped in from an initial `circomlibjs` attempt that pulled in
+an outdated, vulnerable bundled `ethers` v5 + `elliptic`). It moved from the
+wallet into `packages/circuits`, since the **verifier** must independently
+recompute the exact same mapping to check a proof's public signals are bound
+to its own request (Fix: age predicate verification, below) — two separate
+implementations could otherwise drift.
+
+### Verification
+
+3 new wallet tests: deterministic for the same request, stays within the
+BN254 field, distinct requests map to distinct field elements. `npm run demo`
+unaffected.
+
+---
+
+## Age predicate: real Groth16 proving + verification (report → code)
+
+**Files:** `packages/circuits/src/ageProver.ts` (new), `packages/verifier-sdk/src/agePredicate.ts` (new)
+
+`08_AGE_AND_LOGIN_IDENTITY.md` scoped this as architecture-only. This wires it
+into real, working code: `proveAgeGte`/`verifyAgeGteProof` (Node/reference
+Groth16 prover via snarkjs — the path a native mobile prover must agree with)
+and `verifyAgePredicate` (binds a proof to a specific request).
+
+**A real gap closed while building this:** nothing previously stopped a
+holder from proving `age ≥ 18` against a **self-chosen** `cutoffDays` — since
+`dobDays` is private, an unconstrained cutoff lets any DOB "qualify." The
+verifier now independently computes the expected cutoff for the exact
+`age_gte_<N>` threshold the request asked for for the same `at` reference
+date, and rejects on mismatch — the holder no longer picks their own cutoff.
+
+**A real infrastructure gap also closed:** `packages/circuits` had a fully
+written ceremony pipeline (`build.sh`, `ceremony.sh`, `prove.mjs`) that had
+simply never been run. Running it produced real `age_gte_final.zkey` /
+`age_gte_vkey.json` artifacts and a genuine, verified Groth16 proof.
+
+### Verification
+
+11 new tests (5 circuits, 6 verifier-sdk) — real proofs, no mocked
+cryptography: qualifying and non-qualifying DOBs (a proof of *not* qualifying
+is still a cryptographically valid proof — callers must check both `verified`
+and `qualifies`), tampered proofs, replay across verifiers, wrong-threshold
+rejection, expired requests. One real bug caught in the process: snarkjs's
+curve implementation opens a worker-thread pool it never closes, hanging
+`node --test` after all assertions passed — fixed with a `releaseProverResources()`
+cleanup, not a `process.exit()` hack.
+
+---
+
+## DID Auth login (report → code): `@privacylayer/login-sdk`
+
+**Files:** new package `packages/login-sdk`, `apps/wallet/src/walletCore.ts` (`didAuthRespond`)
+
+"Sign in with your own key" instead of "Sign in with Google" — the other half
+of `08_AGE_AND_LOGIN_IDENTITY.md` Part 2, now real code. Confirmed exactly as
+predicted: `buildPresentation`/`verifyPresentationBinding` need no
+credentials at all, so login is a `PresentationRequest` with `requested: []`
+and a `VerifiablePresentation` with zero attached credentials — the same
+audited binding primitive verifier-sdk uses for credential presentations, no
+new cryptography.
+
+### Verification
+
+18 new tests (7 login-sdk, 4 new wallet) — happy path; replay across RPs;
+impersonation (signed by one holder, relabeled as another's DID — proves the
+verifier resolves the REAL key from the claimed DID rather than trusting the
+field); expired challenge; stable pairwise DID across repeat logins to the
+same RP.
+
+---
+
+## On-chain anchor: wired for real (`@privacylayer/anchor-client`)
+
+**Files:** new package `packages/anchor-client`, `packages/trust-registry/src/server.ts`, `packages/consent-manager/src/server.ts`
+
+`PrivacyLayerAnchor.sol` was written and tested but nothing in TypeScript ever
+called it. `AnchorClient` is a thin ethers.js wrapper (`updateTrustRegistry`,
+`anchorConsentRoot`, `pinCircuitVkey`); wiring is **opt-in** — unset `ANCHOR_*`
+env and behavior is byte-for-byte what it was before (verified explicitly).
+When configured: `POST /admin/entry` fires a background anchor of the new
+registry version (never blocking the HTTP response on chain latency);
+`POST /admin/anchor` (registry) and `POST /anchor` (consent-manager) trigger
+an explicit/retry anchor.
+
+No Foundry (`forge`/`anvil`) available in this environment, so this is
+verified against a **local devnet**: `solc` compiles the real
+`PrivacyLayerAnchor.sol` source (pinned to solc 0.8.24, matching
+`foundry.toml` exactly), `ganache` runs a real local chain. Same client,
+same ABI, same calls as pointing at Amoy/mainnet — only the RPC URL and key
+change. (`ganache`'s own transitive dependencies carry real vulnerabilities —
+all traced and confirmed isolated to its dev-only, non-network-exposed
+tooling; see `packages/anchor-client/package.json`.)
+
+### What real chain interaction actually caught
+
+- **A genuine nonce race under ganache's instamine**, unrelated to the
+  contract: rapid sequential transactions from one signer occasionally hit a
+  stale "pending" nonce. Fixed by wrapping the signer in ethers'
+  `NonceManager` (tracks nonces locally rather than re-querying the provider
+  each send) — a real robustness improvement, not a test-only workaround.
+- **The contract's `StaleVersion` guard genuinely fires** when `/admin/entry`'s
+  background auto-anchor and a manual `/admin/anchor` retry race for the same
+  version — proven live, and pinned as its own regression test: the on-chain
+  rollback protection this project has described since the architecture docs
+  is not just written, it is now exercised and confirmed working.
+- **The real `age_gte` verification-key hash** (from the ceremony run above)
+  was pinned on-chain and read back exactly — closing the loop between the
+  age-predicate work and the anchor contract's `pinCircuitVkey`.
+
+### Verification
+
+15 new tests across 3 packages, all against real deployed bytecode and real
+transactions: contract deploy, `updateTrustRegistry` write + read + reject
+(via a static call, not a spent transaction) on rollback, monotonic
+`anchorConsentRoot` epochs, `pinCircuitVkey` with the real vkey hash, the
+disabled-path (no `ANCHOR_*`) leaving both services' core behavior
+unchanged, and the double-anchor race.
+
+---
+
+## Circuit CI security gate: enabled
+
+**Files:** `.github/workflows/ci.yml`, `packages/circuits/README.md`
+
+The `circuits` CI job was `if: false` since inception. Enabled with
+Circomspect (static under-constraint lint) + a full real
+compile → phase-2 ceremony → prove → verify round trip + zkFuzz (mutation
+fuzzing). **Picus is explicitly not wired** — Veridise ships it as a Docker
+image and its own docs advise against building from source; add it once a
+Docker-capable runner is confirmed available.
+
+### Honesty about what was and wasn't verified
+
+A local Windows dev-machine Rust/mingw linker failure (unrelated to these
+specific tools — it fails linking *any* fresh crate) blocked installing
+Circomspect/zkFuzz **in this session**. The actual CI target is
+`ubuntu-latest`, a Linux runner where this class of failure doesn't apply and
+`cargo install` is each tool's own standard, documented method. Everything
+downstream of a successful install **was** verified for real: the
+Circomspect exit-code semantics were confirmed against its source (fails on
+any finding, by design, no flag needed — an earlier `--allow warning` guess
+was wrong and corrected), zkFuzz's CLI/library-path flags were confirmed
+against its README, the Powers-of-Tau URL was corrected after the originally
+guessed one returned 403, and the corrected URL was downloaded and proven to
+produce a working phase-2 setup against the real `age_gte.r1cs`. Confirm the
+`circuits` job goes green on its first real CI run.
+
+---
+
 ## Supporting changes (same batch)
 
 These landed alongside the fixes and are part of the same hardening pass:
@@ -412,10 +577,11 @@ These landed alongside the fixes and are part of the same hardening pass:
 
 ## Overall verification
 
-- `npm run typecheck` — clean across the monorepo.
-- `npm test` — **100/100 pass**, including 48 new regression tests since the
-  first two fixes (2 fail-closed, 2 registry-auth, 6 stable-key,
-  27 did:web/resolver, 4 issuer admin-auth, 7 Merkle-root trust).
+- `npm run typecheck` — clean across the monorepo (now 10 packages + 2 apps).
+- `npm test` — **139/139 pass**. 39 new in this batch (3 Poseidon, 5 age-proof
+  Groth16, 6 age-predicate binding, 7 login-sdk, 3 wallet DID-Auth,
+  9 anchor-client, 3+3 anchor wiring); 87 new cumulatively since the very
+  first fail-closed/registry-auth fixes.
 - Live registry and live issuer service both return 503 / 401 / 200 as tabled
   above; `POST /credential` confirmed working with **no** auth header at all.
 - Live did:web loop: real issuer server → real HTTP fetch → real resolver →
@@ -423,6 +589,11 @@ These landed alongside the fixes and are part of the same hardening pass:
 - Live consent-manager: `POST /verify` returns `true` for a genuine proof
   against the correct root, `false` against a wrong root, and `400` when
   `expectedRoot` is omitted.
+- Live on-chain: real Solidity compiled, deployed, and called against a local
+  chain — registry version + consent root + circuit vkey hash all written and
+  read back correctly; the `StaleVersion` rollback guard fires for real.
+- Live Groth16: a real age_gte proof generated and verified end-to-end via
+  the ceremony pipeline that had never actually been run before this pass.
 - Demo happy path verifies and discloses only `degree`; all six attacks are still
   rejected with the expected reason strings; `npm run demo` (did:key path)
   unaffected by the did:web work.

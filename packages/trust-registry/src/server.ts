@@ -10,6 +10,13 @@
  *   GET  /registry/:did         -> single entry
  *   POST /admin/entry           -> add/replace an entry, bump version, re-sign
  *                                  REQUIRES `Authorization: Bearer $REGISTRY_ADMIN_TOKEN`
+ *                                  Fires an on-chain anchor of the new version
+ *                                  in the background if ANCHOR_* env is set
+ *                                  (never blocks the HTTP response on chain latency).
+ *   POST /admin/anchor          -> explicitly (re)anchor the CURRENT version —
+ *                                  for retry, or an external scheduler to call
+ *                                  periodically instead of per-write.
+ *                                  REQUIRES the same bearer token.
  *   GET  /health
  */
 import express from "express";
@@ -23,6 +30,7 @@ import {
   secretsMatch,
   type Json,
 } from "@privacylayer/core";
+import { AnchorClient, anchorClientOptionsFromEnv } from "@privacylayer/anchor-client";
 
 interface Entry {
   did: string;
@@ -72,6 +80,25 @@ function requireAdmin(
   next();
 }
 
+/**
+ * On-chain anchoring is OPT-IN: unset ANCHOR_* env and this is exactly the
+ * off-chain-only behavior the registry had before. When configured, a
+ * successful admin write triggers a background attempt to publish the new
+ * version hash via PrivacyLayerAnchor.updateTrustRegistry — never awaited
+ * inline, since blocking an admin HTTP call on live chain confirmation would
+ * make the registry's availability depend on the chain's.
+ */
+const anchorOptions = anchorClientOptionsFromEnv(process.env);
+const anchorClient = anchorOptions ? new AnchorClient(anchorOptions) : undefined;
+
+function anchorInBackground(version: number, versionHashHex: string): void {
+  if (!anchorClient) return;
+  anchorClient.updateTrustRegistry(version, versionHashHex).then(
+    ({ txHash }) => console.log(`[trust-registry] anchored version ${version} on-chain: ${txHash}`),
+    (err: unknown) => console.error(`[trust-registry] on-chain anchor FAILED for version ${version}:`, err),
+  );
+}
+
 const snapshot: Snapshot = {
   version: 1,
   updated: new Date().toISOString(),
@@ -118,7 +145,22 @@ app.post("/admin/entry", requireAdmin, (req, res) => {
 
   snapshot.version += 1; // monotonic — anchor contract rejects rollbacks
   snapshot.updated = new Date().toISOString();
-  return res.json(signSnapshot());
+  const signed = signSnapshot();
+  anchorInBackground(snapshot.version, signed.versionHash);
+  return res.json(signed);
+});
+
+app.post("/admin/anchor", requireAdmin, (_req, res) => {
+  if (!anchorClient) {
+    return res.status(503).json({
+      error: "on-chain anchoring is not configured: set ANCHOR_RPC_URL, ANCHOR_DEPLOYER_PRIVATE_KEY, ANCHOR_CONTRACT_ADDRESS",
+    });
+  }
+  const signed = signSnapshot();
+  anchorClient.updateTrustRegistry(snapshot.version, signed.versionHash).then(
+    ({ txHash }) => res.json({ ok: true, version: snapshot.version, versionHash: signed.versionHash, txHash }),
+    (err: unknown) => res.status(502).json({ ok: false, error: `on-chain anchor failed: ${(err as Error).message}` }),
+  );
 });
 
 if (process.env.NODE_ENV !== "test") {
@@ -129,6 +171,11 @@ if (process.env.NODE_ENV !== "test") {
       ADMIN_TOKEN
         ? "[trust-registry] admin writes ENABLED (bearer token required)"
         : "[trust-registry] admin writes DISABLED — set REGISTRY_ADMIN_TOKEN to enable",
+    );
+    console.log(
+      anchorClient
+        ? "[trust-registry] on-chain anchoring ENABLED"
+        : "[trust-registry] on-chain anchoring DISABLED — set ANCHOR_RPC_URL/ANCHOR_DEPLOYER_PRIVATE_KEY/ANCHOR_CONTRACT_ADDRESS to enable",
     );
   });
 }

@@ -13,8 +13,9 @@
     }
   },
   "dependencies": {
-    "@privacylayer/core": "*",
     "@privacylayer/circuits": "*",
+    "@privacylayer/core": "*",
+    "@privacylayer/login-sdk": "*",
     "@privacylayer/verifier-sdk": "*"
   },
   "scripts": {

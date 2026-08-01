@@ -7,6 +7,7 @@
   "private": true,
   "main": "src/server.ts",
   "dependencies": {
+    "@privacylayer/anchor-client": "*",
     "@privacylayer/core": "*",
     "express": "^4.21.2"
   },

@@ -26,6 +26,7 @@ import { TrustRegistryClient } from "./trustRegistry.js";
 
 export * from "./trustRegistry.js";
 export * from "./didWebResolver.js";
+export * from "./agePredicate.js";
 export type {
   PresentationRequest,
   ClaimRequest,

@@ -1,0 +1,21 @@
+{
+  "name": "@privacylayer/login-sdk",
+  "version": "0.1.0",
+  "description": "DID Auth login — a challenge-response profile over the presentation-binding primitive. No credential, no issuer, no trust registry: proves control of a DID, nothing more. Authentication (who is this?) is deliberately separate from authorization (what may they see? — that's verifier-sdk).",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@privacylayer/core": "*"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  }
+}

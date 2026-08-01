@@ -9,6 +9,10 @@
     "./age-reference": {
       "types": "./src/ageReference.ts",
       "default": "./src/ageReference.ts"
+    },
+    "./age-prover": {
+      "types": "./src/ageProver.ts",
+      "default": "./src/ageProver.ts"
     }
   },
   "scripts": {
@@ -18,7 +22,11 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "audit:circuits": "circomspect circuits/*.circom || echo 'install circomspect + picus + zkfuzz for the full gate (see README)'"
   },
+  "dependencies": {
+    "poseidon-lite": "^0.3.0"
+  },
   "devDependencies": {
+    "@types/snarkjs": "^0.7.9",
     "circomlib": "^2.0.5",
     "snarkjs": "^0.7.5"
   }
