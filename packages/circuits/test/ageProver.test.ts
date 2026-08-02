@@ -61,6 +61,32 @@ test("a proof does not verify against publicSignals it wasn't generated for", { 
   assert.equal(result.cryptoValid, false, "public signals are part of what the proof commits to, not free-form metadata");
 });
 
+/*
+ * Adversarial witnesses — the comparator's range assumption.
+ *
+ * LessEqThan(32) evaluates `in[0] + 2^32 - in[1]` in the field and reads bit 32
+ * of the result. Before the Num2Bits range checks landed, a prover could pass a
+ * field element near the modulus as the PRIVATE dobDays, wrap that subtraction,
+ * and obtain valid=1 with a proof that verified against the real vkey — a
+ * forged "over 18". zkFuzz found it in CI run #17; see 07_SECURITY_FIXES.md
+ * Fix 8. These two tests fail loudly if the range checks are ever removed.
+ */
+const BN254_P = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+
+test("a dobDays outside 32 bits is rejected at witness generation, not proven", { skip: !artifactsBuilt }, async () => {
+  const forged = { dobDays: String(BN254_P - 1n), cutoffDays: "14078", nonce: "111", audienceHash: "222" };
+  await assert.rejects(
+    () => proveAgeGte(forged),
+    /Assert Failed/,
+    "a wrapped field element must never reach the comparator",
+  );
+});
+
+test("a cutoffDays outside 32 bits is rejected at witness generation", { skip: !artifactsBuilt }, async () => {
+  const forged = { dobDays: "10957", cutoffDays: String(BN254_P - 82n), nonce: "111", audienceHash: "222" };
+  await assert.rejects(() => proveAgeGte(forged), /Assert Failed/);
+});
+
 test("ageGteVkeyHash is deterministic and looks like a sha256 hex digest", { skip: !artifactsBuilt }, () => {
   const h1 = ageGteVkeyHash();
   const h2 = ageGteVkeyHash();

@@ -140,18 +140,37 @@ jobs:
         run: node --import tsx packages/circuits/scripts/prove.mjs
 
       - name: zkFuzz mutation fuzzing
-        # Bounded on purpose: zkFuzz's genetic search has no natural stopping
-        # point, and set_membership is 4863 constraints. Without this a runaway
-        # search would sit on a runner for hours instead of failing visibly.
-        timeout-minutes: 20
+        # GATE ON THE REPORT TEXT, NOT THE EXIT CODE. zkFuzz returns 0 unless
+        # the circuit fails to *parse* — a counterexample is only ever reported
+        # on stdout. Run #17 printed "Counter Example" + "NOT SAFE" for age_gte
+        # and the old `|| exit 1` guard passed it straight through; the step
+        # went red on a timeout, not on the finding. `pipefail` keeps genuine
+        # parse failures fatal.
+        #
+        # The search is bounded by zkfuzz.ci.json: at the default 500
+        # generations the 4863-constraint set_membership circuit does not
+        # finish in any sane CI budget (~48s/generation observed in run #17).
+        # This is a smoke fuzz, not an exhaustive campaign — a deep run belongs
+        # out-of-band before an audit. Worth noting the age_gte range bug was
+        # found in generation 0.
+        #
         # Same -l library search paths as build.sh's circom invocation — both
         # circuits include circomlib, which zkFuzz needs to resolve too.
+        timeout-minutes: 25
         run: |
+          set -o pipefail
+          status=0
           for f in packages/circuits/circuits/*.circom; do
             echo "==> fuzzing $f"
-            zkfuzz -l packages/circuits/node_modules -l node_modules "$f" \
-              || { echo "zkFuzz found a mutant the circuit failed to catch"; exit 1; }
+            log="$RUNNER_TEMP/zkfuzz-$(basename "$f" .circom).log"
+            zkfuzz -l packages/circuits/node_modules -l node_modules \
+              --path_to_mutation_setting packages/circuits/zkfuzz.ci.json "$f" | tee "$log"
+            if grep -qE "Counter Example|NOT SAFE" "$log"; then
+              echo "::error file=$f::zkFuzz found a counterexample — this circuit is under-constrained"
+              status=1
+            fi
           done
+          exit $status
 
   contracts:
     name: contracts (Foundry)

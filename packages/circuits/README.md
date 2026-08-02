@@ -11,7 +11,8 @@ design ([02_ARCHITECTURE §4](../../docs/02_ARCHITECTURE.md)). These prove a fac
 
 ## Why these are small and nonce-bound
 
-- **Small on purpose** — the calendar math lives in trusted JS ([`src/ageReference.ts`](src/ageReference.ts)); the circuit only proves one integer inequality. This keeps mobile proving fast (gap G8) and the circuit fully auditable (gap G3).
+- **Small on purpose** — the calendar math lives in trusted JS ([`src/ageReference.ts`](src/ageReference.ts)); the circuit only proves one integer inequality. This keeps mobile proving fast (gap G8) and the circuit fully auditable (gap G3). 99 constraints for `age_gte`, 4863 for `set_membership`.
+- **Both comparands are range-checked** (`Num2Bits(32)`) before `LessEqThan`. Not defensive coding: without it a prover passes a field element near the modulus as the private `dobDays`, wraps the comparator's internal `in[0] + 2^32 - in[1]`, and forges `valid = 1`. zkFuzz found exactly that in CI run #17 — see [07_SECURITY_FIXES Fix 8](../../docs/07_SECURITY_FIXES.md).
 - **`nonce` + `audienceHash` are public inputs** so a proof is single-use and cannot be replayed to another verifier ([04_SECURITY_HARDENING V4](../../docs/04_SECURITY_HARDENING.md)). They are squared inside the circuit so the optimiser can't strip them — an unstripped public input is what makes it part of the Groth16 verification equation. Circomspect flags exactly that pattern as `CS0017` ("intermediate signals should occur in at least two constraints"); it is a known false positive for a deliberate binding signal, and it is the **only** pass the CI gate suppresses.
 
 ## Build & ceremony (production pipeline)
@@ -46,7 +47,7 @@ No single tool is sufficient ([03_RESEARCH_SURVEY §4](../../docs/03_RESEARCH_SU
 |---|---|
 | Circomspect (static under-constraint lint) | ✅ Wired — `cargo install circomspect`, fails the build on any finding except the documented `CS0017` binding-signal false positive. Findings are filtered to the files passed on the command line, so circomlib's own templates cannot break (or weaken) the gate |
 | Real compile → phase-2 ceremony → prove → verify round trip | ✅ Wired — a genuine end-to-end Groth16 regression test, not just a lint |
-| zkFuzz (mutation fuzzing) | ✅ Wired — `cargo install` from source (no published crate) |
+| zkFuzz (mutation fuzzing) | ✅ Wired — `cargo install` from source (no published crate). **Caught a real forgeable-age-proof bug in run #17** (Fix 8). Gated on the report text, because zkFuzz exits 0 even when it finds a counterexample; budget bounded by [`zkfuzz.ci.json`](zkfuzz.ci.json), so this is a smoke fuzz — a deep campaign is still owed on `set_membership` |
 | Picus (formal uniqueness/determinism verification) | ⛔ **Not wired.** Veridise ships it as a Docker image and its own docs advise against building from source ("system specific... not recommended"). Add a `docker run veridise/picus` step once a Docker-capable runner is available. |
 
 Circomspect and zkFuzz install via plain `cargo install` on the `ubuntu-latest`
@@ -72,12 +73,20 @@ fixed:
 3. **Powers-of-Tau too small** — `set_membership` is 4863 constraints, so the
    `_10` (1024) file could never have completed phase 2. CI now fetches `_14`.
 
-Everything downstream — compile, ceremony against the `_14` ptau, and the live
-prove/verify round trip — was re-verified locally against the real circuits with
-these changes. Two things remain confirmable only in CI: the **circomspect
-invocation** itself (it cannot be built on the Windows dev machine — a
-GNU-toolchain linker failure compiling *any* fresh crate, not specific to the
-tool), and the **zkFuzz step's runtime** on the 4863-constraint circuit.
+Run #17 then got the whole gate running for the first time — Circomspect clean,
+compile, ceremony, and a live proof all green — and immediately earned its
+keep: **zkFuzz found a forgeable age proof** (missing range checks on the
+comparator, [Fix 8](../../docs/07_SECURITY_FIXES.md)), plus two problems with
+the gate itself:
+
+4. **zkFuzz's finding did not fail the build.** It exits 0 unless the circuit fails to parse, so the counterexample was reported and stepped straight over; the job went red on an unrelated timeout. The step now greps the report for `Counter Example` / `NOT SAFE`.
+5. **The default search never terminates in CI** — ~48s/generation × 500 generations on `set_membership`. Bounded via [`zkfuzz.ci.json`](zkfuzz.ci.json).
+
+What that means for how much this gate is worth: `age_gte` is fuzzed to a real
+verdict in milliseconds, and the bug that mattered was found in generation 0.
+`set_membership` gets a **bounded smoke fuzz only** — it has never been fuzzed
+to completion, and a deep campaign against it is owed before any production
+key.
 
 ## What runs without the toolchain
 

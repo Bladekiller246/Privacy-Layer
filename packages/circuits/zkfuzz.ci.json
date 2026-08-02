@@ -1,0 +1,5 @@
+{
+  "max_generations": 20,
+  "program_population_size": 20,
+  "input_population_size": 20
+}

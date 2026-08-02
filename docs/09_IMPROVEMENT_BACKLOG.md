@@ -26,7 +26,7 @@ Worth stating plainly, because the backlog only makes sense against it:
 | Area | Real today | Not there yet |
 |---|---|---|
 | Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 139 tests green | BBS+ unlinkability |
-| Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI | `set_membership` has no TS caller; Picus not wired |
+| Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI; `age_gte` range-checked and fuzzed to a verdict | `set_membership` has no TS caller and has never been fuzzed to completion; Picus not wired |
 | Services | Issuer, consent, registry — all three run, authenticated admin writes | No persistence, no HTTP hardening |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
 | Wallet | `walletCore.ts` logic is tested; RN screens exist | Native keystore module, attestation, native proving |
@@ -123,6 +123,16 @@ authenticates the *host*, not the *artifact*. For a project whose headline claim
 is "we eliminated the trusted-setup backdoor", pinning and checking a SHA-256 for
 both (Hermez publishes ptau hashes) is a one-hour change with outsized narrative
 value. Do the same in `ceremony.sh` so local runs are covered too.
+
+### 3.1b Fuzz `set_membership` to an actual verdict
+
+Run #17 fuzzed it for 20 minutes and reached generation 21 of 500 before the
+step timed out; CI now runs a deliberately bounded smoke fuzz. `age_gte`'s
+missing range checks ([Fix 8](07_SECURITY_FIXES.md)) were a *soundness* bug that
+static linting did not catch and fuzzing found in generation 0 — the same class
+of bug in a 4863-constraint Merkle circuit would be found the same way, or not
+at all. Needs an out-of-band campaign (a long-running job or a local overnight
+run) with the result recorded, before anyone generates a production key for it.
 
 ### 3.2 zkFuzz is cloned from an unpinned `main`
 

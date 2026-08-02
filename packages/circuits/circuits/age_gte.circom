@@ -5,6 +5,7 @@ pragma circom 2.1.6;
 // `../node_modules` only exists on some machines (it does not on a clean CI
 // checkout). See scripts/build.sh and .github/workflows/ci.yml.
 include "circomlib/circuits/comparators.circom";
+include "circomlib/circuits/bitify.circom";
 
 /*
  * age_gte — prove "holder is at least `threshold` years old" WITHOUT revealing
@@ -34,6 +35,21 @@ template AgeGte() {
 
     // Public output: 1 iff the holder qualifies
     signal output valid;
+
+    // RANGE CHECK — mandatory, not defensive. LessEqThan(32) is only sound when
+    // BOTH comparands are < 2^32: internally it evaluates
+    // `in[0] + 2^32 - in[1]` in the field and reads bit 32 of the result. A
+    // prover who passes a field element near the modulus (dobDays = p-1) wraps
+    // that subtraction and gets `valid = 1` for a "date of birth" that is not a
+    // day count at all — a forged age proof that verifies against the real
+    // vkey. Constraining both inputs to 32 bits removes the wrap.
+    //
+    // Found by zkFuzz in CI run #17 (UnderConstrained / Unexpected-Input on
+    // `main.le.lt`); see 07_SECURITY_FIXES.md Fix 8 for the reproduction.
+    component dobBits = Num2Bits(32);
+    dobBits.in <== dobDays;
+    component cutoffBits = Num2Bits(32);
+    cutoffBits.in <== cutoffDays;
 
     // 32 bits comfortably covers any realistic day count.
     component le = LessEqThan(32);

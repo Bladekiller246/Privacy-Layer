@@ -600,6 +600,84 @@ These landed alongside the fixes and are part of the same hardening pass:
 
 ---
 
+## Fix 8 — Range-check the age comparator's inputs (forgeable age proof)
+
+**Files:** `packages/circuits/circuits/age_gte.circom`,
+`packages/circuits/test/ageProver.test.ts`, `.github/workflows/ci.yml`
+
+**Found by:** zkFuzz, CI run #17 — the first run in which the circuit gate
+actually executed end to end. Reported as
+`UnderConstrained (Unexpected-Input)` on `main.le.lt`, in **generation 0**.
+
+### The problem
+
+`age_gte` compared two 32-bit day counts with `LessEqThan(32)` but never
+constrained them to be 32-bit. circomlib's comparator evaluates
+`in[0] + 2^32 - in[1]` **in the field** and reads bit 32 of the result; that is
+only a comparison when both inputs are `< 2^32`. `dobDays` is a *private* input,
+so the prover chooses it freely — including a field element near the modulus
+that wraps the subtraction.
+
+Impact: **anyone could forge "I am over 18"**. Not a witness-generation quirk —
+a complete Groth16 proof that verifies against the real verification key, with
+`valid = 1`, for a holder with no qualifying date of birth at all.
+
+### Reproduction (before the fix)
+
+Verifier's cutoff `14078`; an honest 6-year-old correctly fails; `dobDays = p-1`
+forges the claim:
+
+```
+honest 6-year-old (must be valid=0): witness OK | valid=0 | proof verifies=true
+forged  dobDays = p-1  (must be rejected): witness OK | valid=1 | proof verifies=true
+```
+
+### The change
+
+Both comparands are constrained to 32 bits before the comparison:
+
+```circom
+component dobBits = Num2Bits(32);
+dobBits.in <== dobDays;
+component cutoffBits = Num2Bits(32);
+cutoffBits.in <== cutoffDays;
+```
+
+`cutoffDays` is public and verifier-chosen, so it was the less exposed of the
+two — it is range-checked anyway, because "the verifier is honest" is not a
+constraint. Cost: **35 → 99 constraints**. Nothing downstream changed: the
+public signal order (`[valid, cutoffDays, nonce, audienceHash]`) is untouched,
+so `agePredicate.ts` and the wallet are unaffected.
+
+### The gate bug this exposed (arguably the more important half)
+
+The finding was reported and **the CI step passed anyway**. zkFuzz exits 0
+unless the circuit fails to *parse*; a counterexample appears only in its stdout
+report, so the `|| exit 1` guard could never fire. The job only went red because
+the fuzz step hit a timeout on the *other* circuit. The step now greps the
+report for `Counter Example` / `NOT SAFE` and fails on it.
+
+A security gate that cannot fail is worse than no gate, because it is
+load-bearing in exactly the way people assume it isn't.
+
+### Verification
+
+- Exploit script re-run after the fix: `REJECTED at witness generation -> Assert Failed. Error in template Num2Bits_0`.
+- Honest round trip still passes: `public signals: [ '1', '14078', ... ] | proof verifies: true`.
+- Two adversarial regression tests added (out-of-range `dobDays`, out-of-range `cutoffDays`) — `npm test` is now 141 tests, all passing, and they fail loudly if the range checks are removed.
+- Full rebuild + phase-2 ceremony re-run against the real `_14` ptau after the constraint-count change.
+
+### Not yet closed
+
+`set_membership` has **not** been fuzzed to completion — run #17 timed out at
+generation 21/500 on it. Its comparison surface is much smaller (`IsZero` over
+the full field is range-independent, and `pathIndices` are already bit-
+constrained), so the same class of bug is not expected, but "not expected" is
+not "verified". The bounded CI budget in `zkfuzz.ci.json` is a smoke test; a
+deep campaign against `set_membership` is owed before any production key.
+
+---
+
 ## Audit findings — status
 
 | # | Finding | Severity | Status |
@@ -610,6 +688,7 @@ These landed alongside the fixes and are part of the same hardening pass:
 | 1 | Credentials are bearer tokens (no holder binding) | Critical | ⛔ Open — needs a design decision on link secrets (BBS+). `scripts/audit-poc.ts` still demonstrates it. |
 | 3 | Issuer service mints credentials without auth | Critical | ✅ Fixed (Fix 5) — `/credential-offer` and `/admin/revoke` gated; `/credential` intentionally left open, see Fix 5 for why |
 | 5 | `verifyInclusion` validates against the proof's own root | High | ✅ Fixed (Fix 6) — caller must supply a trusted `expectedRoot`; see Fix 6 for the adjacent consistency-proof limitation this surfaced |
+| — | `age_gte` comparator inputs unconstrained → forgeable age proof | Critical | ✅ Fixed (Fix 8) — found by zkFuzz in CI run #17, not by the source audit |
 | — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
 | — | `did:web` issuer identity (domain-proof of name) | — | ✅ Fixed (Fix 3) |
 
