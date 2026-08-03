@@ -39,4 +39,8 @@ export * from "./consent/receipt.js";
 // Presentation exchange
 export * from "./presentation/openid4vp.js";
 
+// Device loss & recovery (10_DEVICE_LOSS_AND_RECOVERY)
+export * from "./recovery/policy.js";
+export * from "./recovery/rotation.js";
+
 export const CORE_VERSION = "0.1.0";

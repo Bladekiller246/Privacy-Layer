@@ -415,8 +415,15 @@ goes wrong, which turns loss into a non-event.
 The full design — recovery policies, rotation statements, the attacks it must
 survive, and two traps specific to this codebase (consent receipts cannot be
 reconstructed; BBS+ link secrets change the model) — is in
-[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md). **None of it is
-implemented yet.**
+[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md).
+
+**Phase 1 is implemented**
+([`core/src/recovery/`](../packages/core/src/recovery/)): multi-device accounts,
+policy updates that a thief cannot accelerate, and rotation by a surviving
+device, an offline key, or m-of-n guardians. What is **not** built is the state
+machine that enforces the 48-hour veto window — today `effectiveAt` is computed
+and returned, and a relying party would have to hold the pending rotation and
+notify the user itself.
 
 ---
 

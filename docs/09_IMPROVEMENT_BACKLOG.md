@@ -25,12 +25,12 @@ Worth stating plainly, because the backlog only makes sense against it:
 
 | Area | Real today | Not there yet |
 |---|---|---|
-| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 141 tests green | BBS+ unlinkability |
+| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 169 tests green | BBS+ unlinkability |
 | Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI; `age_gte` range-checked and fuzzed to a verdict | `set_membership` has no TS caller and has never been fuzzed to completion; Picus not wired |
 | Services | Issuer, consent, registry — all three run, authenticated admin writes | No persistence, no HTTP hardening |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
 | Wallet | `walletCore.ts` logic is tested; RN screens exist | Native keystore module, attestation, native proving |
-| Recovery | — | Nothing. Design-only (no `guardian`/`recovery` symbol exists in any package); [10_DEVICE_LOSS_AND_RECOVERY](10_DEVICE_LOSS_AND_RECOVERY.md) now specifies it, Phase 1 unstarted |
+| Recovery | Multi-device accounts, recovery policies, rotation by device / offline key / m-of-n guardians ([`core/src/recovery/`](../packages/core/src/recovery/), 28 tests) | The delay/notification state machine that would *enforce* the veto window; offline mnemonic; encrypted backup — [10_DEVICE_LOSS_AND_RECOVERY](10_DEVICE_LOSS_AND_RECOVERY.md) Phases 2–4 |
 
 ---
 
@@ -177,7 +177,7 @@ nothing else in the job depends on it, so it can be added independently.
 
 ### 3.8 Stale claims
 
-- README:16 and RUN.md:54 both say **"46 tests"**; the suite is **141**.
+- README:16 and RUN.md:54 both say **"46 tests"**; the suite is **169**.
 - README's status section presents BBS+ as the production default (see 2.1).
 - The circuits README's CI table is current as of today's fixes — keep it that way, it's the one place the gate is described honestly.
 
@@ -193,7 +193,7 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 - **Path filters.** A docs-only push currently runs the full ZK job (~4 min cold). `paths:` on the circuits job, or a `changed-files` guard, cuts most runs to seconds.
 - **Split lint from the heavy pipeline.** Circomspect needs neither circom nor the ceremony; as its own job it fails in ~1 min instead of after the tool builds.
-- **Coverage.** `node --test --experimental-test-coverage` with a floor, reported per package. 141 tests is meaningless without knowing what they cover.
+- **Coverage.** `node --test --experimental-test-coverage` with a floor, reported per package. 169 tests is meaningless without knowing what they cover.
 - **`npm ci --prefer-offline --no-audit --no-fund`** in all four jobs — a few seconds each, free.
 - **A macOS runner** if the wallet ever gets an iOS build.
 
@@ -229,11 +229,12 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 ## 6. Explicitly out of scope here
 
-Device loss and recovery now has its own design doc —
-[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) — including a
-phased implementation plan; its Phase 1 (recovery policies, rotation statements,
-multi-device enrolment) is the piece worth pulling forward, because it closes the
-one hole revoke-and-reissue can never reach: a DID-Auth **login** has no issuer.
+Device loss and recovery has its own design doc —
+[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) — whose Phase 1
+is now implemented, closing the one hole revoke-and-reissue can never reach: a
+DID-Auth **login** has no issuer, so before this a lost phone meant a
+permanently lost account. Phases 2–4 (mnemonic, delay/notification enforcement,
+encrypted backup) are tracked there rather than duplicated here.
 
 BBS+ issuer tooling, mopro/rapidsnark bindings, and the pilot/production phases
 are covered by [01_IMPLEMENTATION_PLAN](01_IMPLEMENTATION_PLAN.md). This file only tracks the

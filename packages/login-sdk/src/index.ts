@@ -27,8 +27,10 @@
 import {
   createPresentationRequest,
   verifyPresentationBinding,
+  isAuthorisedDevice,
   type PresentationRequest,
   type VerifiablePresentation,
+  type RecoveryPolicy,
 } from "@privacylayer/core";
 
 export type { PresentationRequest, VerifiablePresentation } from "@privacylayer/core";
@@ -86,4 +88,47 @@ export function verifyDidAuth(
     return { verified: false, ...(result.reason ? { reason: result.reason } : {}) };
   }
   return { verified: true, did: assertion.holder };
+}
+
+export interface DidAuthAccountResult extends DidAuthResult {
+  /**
+   * The stable account identifier — `policy.subject`. Key the RP's account
+   * record on THIS, never on `did`, which is merely whichever authorised device
+   * happened to sign in.
+   */
+  account?: string;
+}
+
+/**
+ * Verify a DID-Auth response against an account's registered recovery policy
+ * (10_DEVICE_LOSS_AND_RECOVERY §3.1).
+ *
+ * WHY THIS EXISTS. `verifyDidAuth` returns the signing DID, and an RP that
+ * stores that DID as the account has built an account which dies with the
+ * phone: there is no issuer to re-issue a login, so a lost key is a lost
+ * account, permanently. Binding the account to `policy.subject` and accepting
+ * any DID in `policy.devices` makes a second device — the cheapest recovery
+ * anchor there is — sufficient to survive losing the first.
+ *
+ * This deliberately does NOT accept a rotation statement inline. Rotation
+ * changes who controls an account, so it belongs on its own endpoint with its
+ * own nonce, delay and notification (`verifyRotationStatement`), not as a side
+ * effect of a login attempt.
+ */
+export function verifyDidAuthForAccount(
+  assertion: VerifiablePresentation,
+  challenge: PresentationRequest,
+  policy: RecoveryPolicy,
+  at: Date = new Date(),
+): DidAuthAccountResult {
+  const result = verifyDidAuth(assertion, challenge, at);
+  if (!result.verified) return result;
+  if (!result.did || !isAuthorisedDevice(policy, result.did)) {
+    return {
+      verified: false,
+      reason: "authenticated DID is not an authorised device for this account",
+      ...(result.did ? { did: result.did } : {}),
+    };
+  }
+  return { verified: true, did: result.did, account: policy.subject };
 }

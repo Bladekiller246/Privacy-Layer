@@ -1,8 +1,17 @@
 # 10 — Device Loss and Recovery
 
-> **Status: design, not code.** Nothing in this document is implemented. Grep
-> the repo for `guardian` or `recovery` and you get nothing. This is the design
-> to review *before* building, and §8 gives the phased plan.
+> **Status: Phase 1 is implemented and tested. Phases 2–4 are not started.**
+>
+> Built ([`core/src/recovery/`](../packages/core/src/recovery/),
+> [`login-sdk`](../packages/login-sdk/src/index.ts)): recovery policies,
+> policy-update rules with the delay defence, rotation statements with
+> device / recovery-key / guardian authorities, and multi-device accounts —
+> 28 tests, most of them written as attacks.
+>
+> Not built: the offline mnemonic (Phase 2), the pending-recovery state machine
+> that actually *enforces* the delay and sends notifications (Phase 3), and
+> encrypted backup (Phase 4). Phase 1 computes and returns `effectiveAt`; no
+> component yet waits for it. See §8.
 >
 > It extends [02_ARCHITECTURE §7](02_ARCHITECTURE.md) ("Key management &
 > recovery"), which covers credential recovery but not the harder half — see §1.
@@ -206,13 +215,28 @@ that finding is closed.
 
 ## 8. Phased implementation
 
-| Phase | Work | Effort |
+| Phase | Work | Status |
 |---|---|---|
-| **1** | `RecoveryPolicy` + multi-device sets in login-sdk and verifier-sdk; `verifyRotationStatement()` in core; adversarial tests (veto, replay, stale `policyVersion`, sub-threshold proofs) | ~2 days |
-| **2** | Offline recovery key: BIP39-style mnemonic, only the public half registered | ~1 day |
-| **3** | Guardians m-of-n + pending-recovery state, delay timer, notification hooks | ~3 days |
-| **4** | Encrypted backup: credentials, salts, DID map, consent receipts | ~3 days |
+| **1** | `RecoveryPolicy`, `verifyPolicyUpdate`, `createRotationStatement` / `signRotationStatement` / `verifyRotationStatement` / `applyRotation` in core; `verifyDidAuthForAccount` in login-sdk; 28 adversarial tests | ✅ **Done** |
+| **2** | Offline recovery key: BIP39-style mnemonic, only the public half registered | Not started (~1 day) |
+| **3** | Pending-recovery state machine: hold the request, enforce `effectiveAt`, notify every device, accept a veto | Not started (~3 days) |
+| **4** | Encrypted backup: credentials, salts, DID map, consent receipts | Not started (~3 days) |
 
-**Phase 1 first.** It closes the hole that re-issuance can never close (the
-login half of §1), and it is the phase that makes device loss survivable at all
-for the common case of a user with two devices.
+### 8.1 What Phase 1 actually gives you
+
+- An account is keyed on `policy.subject`, not on whichever device signed in, so **a second device makes device loss a non-event** — the cheapest anchor in §2, now real.
+- Recovery by offline key or m-of-n guardians verifies, with the correct authority classification and `effectiveAt`.
+- The policy-rewrite attack is closed: a sensitive update is delayed by the **stored** policy's `delayHours`, never the one proposed, so a thief with an unlocked phone cannot set `delayHours: 0` and walk off with the account.
+- `applyRotation` removes the lost device, so whoever holds it loses access the instant recovery completes.
+
+### 8.2 The gap to be honest about
+
+Phase 1 **computes** `effectiveAt`; nothing yet **enforces** it. A relying party
+integrating today must hold the pending rotation itself, wait, notify, and offer
+the veto. Until Phase 3 lands, the 48-hour window is a value in a return type,
+not a control — and a design that reports a delay it does not enforce is worse
+than one that admits it has none.
+
+`verifier-sdk` was deliberately left alone: credential presentations key on the
+credential, not on an account, so the equivalent change there depends on holder
+binding (audit finding #1) landing first — see §5.3.
