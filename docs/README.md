@@ -7,6 +7,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 
 | Doc | Contents |
 |---|---|
+| [00_PROJECT_OVERVIEW.md](00_PROJECT_OVERVIEW.md) | **Start here.** What the project is, the problem it solves, why the obvious fixes fail, the problem stated precisely, what is built and what is not — plus a glossary |
 | [01_IMPLEMENTATION_PLAN.md](01_IMPLEMENTATION_PLAN.md) | 24-week production plan: phases, milestones, security gates, risk register, team |
 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) | Improved architecture: dual-rail credentials (BBS+ + Groth16 predicates), OpenID4VC flows, off-chain consent transparency log, key management & recovery — with diagrams and a change-log vs. the deck |
 | [03_RESEARCH_SURVEY.md](03_RESEARCH_SURVEY.md) | 60-entry survey of papers/SoKs/standards + consolidated gap analysis (G1–G12) mapped to design decisions |
@@ -27,6 +28,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 
 ## Reading order
 
+New to the project → **00** → 02.
 Product/architecture review → 02 → 05 → 01.
 Security review → 04 → 02.
 Academic grounding / KLEOS submission → 03.
