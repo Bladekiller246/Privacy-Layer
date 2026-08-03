@@ -17,6 +17,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 | [07_SECURITY_FIXES.md](07_SECURITY_FIXES.md) | Running log of security fixes applied to the code, each with the problem, the change, and verification evidence |
 | [08_AGE_AND_LOGIN_IDENTITY.md](08_AGE_AND_LOGIN_IDENTITY.md) | Deep-dive report on the two headline use cases: age verification and decentralized login |
 | [09_IMPROVEMENT_BACKLOG.md](09_IMPROVEMENT_BACKLOG.md) | **What's missing or wrong in the code right now** — prioritized backlog of what to implement, what to change, and what's merely worth improving |
+| [10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) | Design (not yet code) for "I got a new phone": why the key is never transferred, the four recovery anchors, recovery policies + rotation statements, and the attacks they must survive |
 
 ## The five headline corrections from the deck
 

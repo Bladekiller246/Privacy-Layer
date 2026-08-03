@@ -2,8 +2,9 @@
 
 > Start here. This document explains the problem in plain terms, states it
 > precisely, describes what PrivacyLayer does about it, and then walks the
-> mechanics: what an identifier is here (§4), which key lives where (§5), and
-> both flows end to end — registration (§6) and verification (§7). Everything
+> mechanics: what an identifier is here (§4), which key lives where (§5), both
+> flows end to end — registration (§6) and verification (§7) — and what happens
+> when the phone is lost (§8). Everything
 > after this is detail: [architecture](02_ARCHITECTURE.md), [research
 > grounding](03_RESEARCH_SURVEY.md), [threat model](04_SECURITY_HARDENING.md),
 > and an honest [backlog of what is not built yet](09_IMPROVEMENT_BACKLOG.md).
@@ -251,7 +252,7 @@ verification needs no key server and no call to the issuer.
 
 The wallet generates an Ed25519 keypair. **Design:** inside StrongBox / Secure
 Enclave, non-exportable, biometric-gated at the key level. **Today:**
-`createHolderKey()` in process memory (see §8.2).
+`createHolderKey()` in process memory (see §9.2).
 
 ### 6.3 Relationship registration — the actual "sign-up"
 
@@ -368,7 +369,58 @@ authorisation ("I hold attribute X").
 
 ---
 
-## 8. What is actually built
+## 8. What happens when the phone is lost
+
+The most common question this design gets, and the one where the honest answer
+surprises people: **the key is never transferred, because it cannot be.** It was
+generated inside the phone's secure hardware and is non-exportable — that is the
+security property, not a gap. A key that can be moved to a new phone can be moved
+by malware.
+
+So recovery restores the *identity*, not the key. The physical analogy: lose your
+passport and nobody transfers it to you — the passport office **re-issues** one
+and **invalidates** the old.
+
+### 8.1 Two problems, not one
+
+| | **Credentials** (degree, licence) | **Accounts at relying parties** (login) |
+|---|---|---|
+| Who can re-establish it? | The **issuer** — it still knows you graduated | **Nobody.** There is no issuer |
+| Recovery | Revoke + re-issue | Needs an authority that replaces the key |
+
+The second is the hard one: in DID Auth **your key is your account**, so there is
+no password to reset and nothing to re-issue.
+
+### 8.2 Why no database is involved
+
+The issuer never needed a credential database. The university already knows you
+graduated — that lives in its registrar's system, which existed long before any
+of this and is not part of PrivacyLayer. Re-issuance reads from *that*. The only
+state PrivacyLayer touches is **one bit** in a public revocation list.
+
+Identity here is not a stored secret to be moved; it is a **relationship that can
+be re-established**. Pairwise DIDs are free to mint precisely because they are
+meant to be disposable.
+
+### 8.3 The rule every solution obeys
+
+> Recovery requires at least one secret that was **not** on the lost device.
+
+Which leaves exactly four anchors: **a second device**, **offline material** (a
+written mnemonic), **guardians** (m-of-n social recovery), and **issuer
+authority** (credentials only). They fail independently, so a serious design uses
+several — and the cheapest by far is enrolling a second device *before* anything
+goes wrong, which turns loss into a non-event.
+
+The full design — recovery policies, rotation statements, the attacks it must
+survive, and two traps specific to this codebase (consent receipts cannot be
+reconstructed; BBS+ link secrets change the model) — is in
+[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md). **None of it is
+implemented yet.**
+
+---
+
+## 9. What is actually built
 
 | Package | What it is |
 |---|---|
@@ -383,7 +435,7 @@ authorisation ("I hold attribute X").
 CI gate that compiles the circuits, runs a real phase-2 ceremony, and performs a
 live Groth16 prove/verify round trip on every push.
 
-### 8.1 Evidence that the security work is real, not decorative
+### 9.1 Evidence that the security work is real, not decorative
 
 The circuit CI gate runs Circomspect (static lint) and zkFuzz (mutation
 fuzzing). On its first complete run it found a genuine vulnerability in this
@@ -397,7 +449,7 @@ uncomfortable second finding, that the gate initially failed to fail on it.
 That is what a security gate is for, and it is the reason this document does not
 claim the system is finished.
 
-### 8.2 What is not built
+### 9.2 What is not built
 
 Stated plainly, because a design document that hides its gaps is marketing:
 
@@ -411,7 +463,7 @@ The complete list, prioritised, with file references, is in
 
 ---
 
-## 9. Where to read next
+## 10. Where to read next
 
 | If you want | Read |
 |---|---|
@@ -424,7 +476,7 @@ The complete list, prioritised, with file references, is in
 
 ---
 
-## 10. Glossary
+## 11. Glossary
 
 | Term | Meaning |
 |---|---|

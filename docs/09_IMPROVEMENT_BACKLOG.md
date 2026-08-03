@@ -30,7 +30,7 @@ Worth stating plainly, because the backlog only makes sense against it:
 | Services | Issuer, consent, registry — all three run, authenticated admin writes | No persistence, no HTTP hardening |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
 | Wallet | `walletCore.ts` logic is tested; RN screens exist | Native keystore module, attestation, native proving |
-| Recovery | — | Nothing. Guardian/social recovery is design-only (no `guardian`/`recovery` symbol exists in any package) |
+| Recovery | — | Nothing. Design-only (no `guardian`/`recovery` symbol exists in any package); [10_DEVICE_LOSS_AND_RECOVERY](10_DEVICE_LOSS_AND_RECOVERY.md) now specifies it, Phase 1 unstarted |
 
 ---
 
@@ -229,9 +229,14 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 ## 6. Explicitly out of scope here
 
-Recovery (guardian/3-of-5, 48h delay), BBS+ issuer tooling, mopro/rapidsnark
-bindings, and the pilot/production phases are covered by
-[01_IMPLEMENTATION_PLAN](01_IMPLEMENTATION_PLAN.md). This file only tracks the
+Device loss and recovery now has its own design doc —
+[10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) — including a
+phased implementation plan; its Phase 1 (recovery policies, rotation statements,
+multi-device enrolment) is the piece worth pulling forward, because it closes the
+one hole revoke-and-reissue can never reach: a DID-Auth **login** has no issuer.
+
+BBS+ issuer tooling, mopro/rapidsnark bindings, and the pilot/production phases
+are covered by [01_IMPLEMENTATION_PLAN](01_IMPLEMENTATION_PLAN.md). This file only tracks the
 delta between **what the repository claims today** and **what the code in it
 does** — when an item here is done, delete it from here rather than letting it
 rot into another status claim.

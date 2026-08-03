@@ -166,6 +166,8 @@ The verifier request itself is **signed and registered** (verifier accountabilit
 - **Roadmap:** pairing-based dynamic accumulator (VB20/ALLOSAUR class) for fully unlinkable non-revocation proofs inside Rail B circuits.
 
 ## 7. Key management & recovery (replaces "Shamir reconstructs the key")
+> Expanded in [10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md), which covers the half this section does not: DID-Auth **accounts** have no issuer to re-issue them, so revoke-and-reissue cannot recover a login. That doc adds recovery policies, rotation statements, multi-device enrolment, and two traps — consent receipts cannot be reconstructed from the blinded log, and BBS+ link secrets change the model.
+
 - Device keys: P-256 in Secure Enclave (iOS) / StrongBox-backed Keystore (Android), **non-exportable**, biometric-gated per signature; BLS12-381 holder-binding keys wrapped by an enclave key.
 - **Recovery model (G7):** losing the phone loses the keys — by design. Recovery is:
   1. User pre-designates 3-of-5 **guardians** (contacts/institutions) whose approvals are threshold-verified (FROST-style threshold signature over a recovery request).
