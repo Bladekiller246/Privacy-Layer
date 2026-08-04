@@ -160,8 +160,7 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 **CI / velocity**
 
-- **Path filters.** A docs-only push currently runs the full ZK job (~4 min cold). `paths:` on the circuits job, or a `changed-files` guard, cuts most runs to seconds.
-- **Split lint from the heavy pipeline.** Circomspect needs neither circom nor the ceremony; as its own job it fails in ~1 min instead of after the tool builds.
+- **Split the lint from the heavy pipeline.** Circomspect needs neither circom, the ceremony, nor zkFuzz; as its own job in `circuits.yml` it would report in ~2 min instead of after the fuzz. *(The path filter half of this is done — the gate moved to its own workflow and only runs when circuits or their dependencies change.)*
 - **Coverage.** `node --test --experimental-test-coverage` with a floor, reported per package. 184 tests is meaningless without knowing what they cover.
 - **`npm ci --prefer-offline --no-audit --no-fund`** in all four jobs — a few seconds each, free.
 - **A macOS runner** if the wallet ever gets an iOS build.

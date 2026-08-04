@@ -1,0 +1,190 @@
+name: ZK circuits
+
+# Split out of ci.yml and PATH-FILTERED on purpose. This job builds two Rust
+# tools from source, runs a real phase-2 ceremony and mutation-fuzzes a
+# 4863-constraint circuit — roughly 8 minutes warm, 14 cold. Paying that to
+# prove a lockfile fix or a docs edit did not break Groth16 is pure waste, and
+# slow feedback on everything else is the real cost.
+#
+# The filter deliberately includes package-lock.json: snarkjs and circomlib
+# come from there, so a dependency bump genuinely can change proving behaviour.
+#
+# NOTE if you enable branch protection: a path-filtered workflow does not
+# report a status on pushes that do not touch these paths. Do NOT mark this
+# check "required" as-is, or PRs that touch no circuits will wait forever for a
+# check that will never run.
+# Written out twice rather than with a YAML anchor: GitHub Actions does not
+# support anchors/aliases, and the parser fails on them.
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "packages/circuits/**"
+      - ".github/workflows/circuits.yml"
+      - "package-lock.json"
+      - "package.json"
+  pull_request:
+    paths:
+      - "packages/circuits/**"
+      - ".github/workflows/circuits.yml"
+      - "package-lock.json"
+      - "package.json"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  circuits:
+    name: ZK circuit security gate
+    runs-on: ubuntu-latest
+    # Gate: Circomspect (static under-constraint lint) + a real
+    # compile -> ceremony -> prove -> verify round trip + zkFuzz (mutation
+    # fuzzing) before production keys (gap G3). Picus (formal
+    # uniqueness/determinism verification) is NOT run here — Veridise ships it
+    # as a Docker image and explicitly advises against building from source
+    # ("system specific... not recommended"; see packages/circuits/README.md).
+    # Add a `docker run veridise/picus` step once a Docker-capable runner is
+    # available; nothing else in this job depends on it.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Only the two tools that MUST be built from source live here. A hit
+      # turns ~4 minutes of `cargo install` into ~0s; the `command -v` guards
+      # below are what consume it. Bump the key when either tool is upgraded —
+      # it is the only thing that invalidates the cache.
+      - name: Cache cargo-built circuit tooling (circomspect, zkfuzz)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin
+          key: circuit-tools-${{ runner.os }}-circomspect0.9.0-zkfuzz-072bf1fb
+
+      - name: Install circom (pinned prebuilt binary)
+        # iden3 publishes a Linux binary per release, so building the compiler
+        # from source (~2 min) is pure waste. Pinned to the same v2.2.3 the
+        # source build used. Kept out of ~/.cargo/bin on purpose: it is not
+        # part of the cached-tools key.
+        #
+        # The SHA-256 is one we computed from the release asset and pinned:
+        # iden3 publishes no checksum, so unlike the ptau hash this is
+        # trust-on-first-use. It does not prove the binary is what iden3
+        # intended; it does mean a SWAPPED asset breaks the build loudly rather
+        # than silently compiling the circuits with someone else's compiler.
+        run: |
+          curl -sL --fail -o "$RUNNER_TEMP/circom" \
+            https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64
+          echo "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3  $RUNNER_TEMP/circom" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/circom" /usr/local/bin/circom
+          circom --version
+
+      - name: Install circomspect (static under-constraint lint)
+        # No prebuilt binaries are published for circomspect — source only.
+        run: command -v circomspect || cargo install circomspect
+
+      - name: Install zkFuzz (mutation fuzzer)
+        # Pinned to a commit, not a moving branch. A security gate whose fuzzer
+        # changes under it is not reproducible, and the ~/.cargo/bin cache would
+        # otherwise freeze whatever `main` happened to be on the morning of the
+        # first cache miss: an unreviewed commit, kept indefinitely and
+        # invisibly. Bump this SHA and the cache key together, deliberately.
+        env:
+          ZKFUZZ_COMMIT: 072bf1fbbd1c9ecad58d4f6d2204c3b96e7fec17 # main @ 2025-11-19
+        run: |
+          command -v zkfuzz && exit 0
+          git clone --filter=blob:none https://github.com/Koukyosyumei/zkFuzz.git /tmp/zkfuzz
+          git -C /tmp/zkfuzz checkout --detach "$ZKFUZZ_COMMIT"
+          cargo install --path /tmp/zkfuzz
+
+      - name: Circomspect (static under-constraint lint)
+        # No severity flag: circomspect exits non-zero on ANY reported finding
+        # (warning or error), which is exactly the gate behavior wanted here.
+        # Findings are filtered to the files passed on the command line, so
+        # circomlib's own templates cannot break the gate.
+        #
+        # -L: circomlib is resolved through the library search path, matching
+        # build.sh's `circom -l` paths. npm normally hoists it to the workspace
+        # root; the package-local dir is only added when it actually exists, so
+        # a non-hoisted install still works.
+        #
+        # -a CS0017 ("Intermediate signals should typically occur in at least
+        # two separate constraints") is the ONLY suppressed pass, and only
+        # because of the deliberate public-input binding in both circuits:
+        # `nonceSq <== nonce * nonce` exists precisely to keep `nonce` /
+        # `audienceHash` in the constraint system so the optimiser cannot strip
+        # them (04_SECURITY_HARDENING V4). A single-constraint intermediate is
+        # the whole point there, so CS0017 is a false positive for it. Every
+        # other circomspect pass still fails the build.
+        run: |
+          LIBS="-L node_modules"
+          if [ -d packages/circuits/node_modules ]; then
+            LIBS="$LIBS -L packages/circuits/node_modules"
+          fi
+          circomspect $LIBS -a CS0017 packages/circuits/circuits/*.circom
+
+      - name: Compile circuits
+        run: bash packages/circuits/scripts/build.sh
+
+      - name: Cache the Powers-of-Tau file
+        id: ptau-cache
+        uses: actions/cache@v6
+        with:
+          path: packages/circuits/build/pot.ptau
+          key: ptau-hez-final-14
+
+      - name: Fetch + verify a public Powers-of-Tau (phase 1 — never a self-run ceremony)
+        # URL, size rationale and the published blake2b hash all live in
+        # scripts/ptau.sh, shared with ceremony.sh so a local run is verified
+        # too. Deliberately runs even on a cache hit: a restored cache entry is
+        # just another artifact this job did not authenticate, and re-hashing
+        # 19 MB costs a second.
+        run: |
+          source packages/circuits/scripts/ptau.sh
+          ptau_fetch packages/circuits/build/pot.ptau
+
+      - name: Phase-2 ceremony (dev contribution — see ceremony.sh for the production process)
+        run: bash packages/circuits/scripts/ceremony.sh
+
+      - name: Live proof + verify (age_gte, real Groth16 round trip)
+        run: node --import tsx packages/circuits/scripts/prove.mjs
+
+      - name: zkFuzz mutation fuzzing
+        # GATE ON THE REPORT TEXT, NOT THE EXIT CODE. zkFuzz returns 0 unless
+        # the circuit fails to *parse* — a counterexample is only ever reported
+        # on stdout. Run #17 printed "Counter Example" + "NOT SAFE" for age_gte
+        # and the old `|| exit 1` guard passed it straight through; the step
+        # went red on a timeout, not on the finding. `pipefail` keeps genuine
+        # parse failures fatal.
+        #
+        # The search is bounded by zkfuzz.ci.json: at the default 500
+        # generations the 4863-constraint set_membership circuit does not
+        # finish in any sane CI budget (~48s/generation observed in run #17).
+        # This is a smoke fuzz, not an exhaustive campaign — a deep run belongs
+        # out-of-band before an audit. Worth noting the age_gte range bug was
+        # found in generation 0.
+        #
+        # Same -l library search paths as build.sh's circom invocation — both
+        # circuits include circomlib, which zkFuzz needs to resolve too.
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          status=0
+          for f in packages/circuits/circuits/*.circom; do
+            echo "==> fuzzing $f"
+            log="$RUNNER_TEMP/zkfuzz-$(basename "$f" .circom).log"
+            zkfuzz -l packages/circuits/node_modules -l node_modules \
+              --path_to_mutation_setting packages/circuits/zkfuzz.ci.json "$f" | tee "$log"
+            if grep -qE "Counter Example|NOT SAFE" "$log"; then
+              echo "::error file=$f::zkFuzz found a counterexample — this circuit is under-constrained"
+              status=1
+            fi
+          done
+          exit $status

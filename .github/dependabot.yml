@@ -14,12 +14,20 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
     commit-message:
       prefix: ci
     labels:
       - dependencies
       - ci
+    groups:
+      # One PR, one branch, one review for all action bumps. Dependabot's
+      # branch names (`dependabot/<ecosystem>/<dep>-<version>`) are not
+      # renameable — only the separator is configurable — so the way to keep
+      # the branch list readable is to have fewer of them.
+      actions:
+        patterns:
+          - "*"
 
   # Root manifest only: this is an npm workspaces monorepo, so the lockfile at
   # the root covers every package.
@@ -33,14 +41,13 @@ updates:
     labels:
       - dependencies
     groups:
-      # Type packages and test tooling churn constantly and carry no runtime
-      # risk; batching them keeps the signal in the un-grouped PRs, which are
-      # the ones touching code that actually ships.
-      dev-tooling:
+      # Minor/patch bumps arrive as ONE PR on ONE branch. Majors stay
+      # un-grouped and get their own PR, because those are the ones that
+      # actually need reading — typescript 5 -> 7 and @types/node 22 -> 26 are
+      # not things to merge in a batch.
+      minor-and-patch:
         patterns:
-          - "@types/*"
-          - typescript
-          - tsx
+          - "*"
         update-types:
           - minor
           - patch
