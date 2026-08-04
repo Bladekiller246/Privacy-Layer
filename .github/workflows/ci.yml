@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Lockfile sanity (catches the EBADPLATFORM class before npm ci does)
+        run: node scripts/check-lockfile.mjs
       - run: npm ci
       - name: Typecheck (whole monorepo)
         run: npm run typecheck
