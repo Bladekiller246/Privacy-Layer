@@ -21,8 +21,10 @@ design ([02_ARCHITECTURE §4](../../docs/02_ARCHITECTURE.md)). These prove a fac
 npm i                                   # circomlib + snarkjs
 cargo install --git https://github.com/iden3/circom   # circom 2.x compiler
 npm run build    -w @privacylayer/circuits   # -> build/*.r1cs, *.wasm
-# drop a public Powers-of-Tau at build/pot.ptau (>= 2^13: set_membership is
-# 4863 constraints — CI uses powersOfTau28_hez_final_14.ptau), then:
+# fetch + verify the pinned Powers-of-Tau (>= 2^13 needed: set_membership is
+# 4863 constraints; scripts/ptau.sh pins _14 and checks it against the blake2b
+# hash iden3 publishes, so an altered download fails loudly):
+source scripts/ptau.sh && ptau_fetch build/pot.ptau
 npm run ceremony -w @privacylayer/circuits   # phase-2 MPC -> *_final.zkey, *_vkey.json
 npm run prove    -w @privacylayer/circuits   # live proof + verify
 ```

@@ -62,16 +62,23 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin
-          key: circuit-tools-${{ runner.os }}-circomspect0.9.0-zkfuzz-main-1
+          key: circuit-tools-${{ runner.os }}-circomspect0.9.0-zkfuzz-072bf1fb
 
       - name: Install circom (pinned prebuilt binary)
         # iden3 publishes a Linux binary per release, so building the compiler
         # from source (~2 min) is pure waste. Pinned to the same v2.2.3 the
         # source build used. Kept out of ~/.cargo/bin on purpose: it is not
         # part of the cached-tools key.
+        #
+        # The SHA-256 is one we computed from the release asset and pinned:
+        # iden3 publishes no checksum, so unlike the ptau hash this is
+        # trust-on-first-use. It does not prove the binary is what iden3
+        # intended; it does mean a SWAPPED asset breaks the build loudly rather
+        # than silently compiling the circuits with someone else's compiler.
         run: |
           curl -sL --fail -o "$RUNNER_TEMP/circom" \
             https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64
+          echo "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3  $RUNNER_TEMP/circom" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/circom" /usr/local/bin/circom
           circom --version
 
@@ -80,9 +87,17 @@ jobs:
         run: command -v circomspect || cargo install circomspect
 
       - name: Install zkFuzz (mutation fuzzer)
+        # Pinned to a commit, not a moving branch. A security gate whose fuzzer
+        # changes under it is not reproducible, and the ~/.cargo/bin cache would
+        # otherwise freeze whatever `main` happened to be on the morning of the
+        # first cache miss: an unreviewed commit, kept indefinitely and
+        # invisibly. Bump this SHA and the cache key together, deliberately.
+        env:
+          ZKFUZZ_COMMIT: 072bf1fbbd1c9ecad58d4f6d2204c3b96e7fec17 # main @ 2025-11-19
         run: |
           command -v zkfuzz && exit 0
-          git clone --depth 1 https://github.com/Koukyosyumei/zkFuzz.git /tmp/zkfuzz
+          git clone --filter=blob:none https://github.com/Koukyosyumei/zkFuzz.git /tmp/zkfuzz
+          git -C /tmp/zkfuzz checkout --detach "$ZKFUZZ_COMMIT"
           cargo install --path /tmp/zkfuzz
 
       - name: Circomspect (static under-constraint lint)
@@ -121,17 +136,15 @@ jobs:
           path: packages/circuits/build/pot.ptau
           key: ptau-hez-final-14
 
-      - name: Fetch a public Powers-of-Tau (phase 1 — never a self-run ceremony)
-        if: steps.ptau-cache.outputs.cache-hit != 'true'
-        # Official source per snarkjs' own README. Size is dictated by the
-        # LARGER circuit: set_membership is a depth-20 Poseidon Merkle proof =
-        # 4863 constraints (age_gte is only 35), so phase 1 must cover 2^13;
-        # _14 (16384) is the next published file up and leaves headroom, at a
-        # 19 MB download.
+      - name: Fetch + verify a public Powers-of-Tau (phase 1 — never a self-run ceremony)
+        # URL, size rationale and the published blake2b hash all live in
+        # scripts/ptau.sh, shared with ceremony.sh so a local run is verified
+        # too. Deliberately runs even on a cache hit: a restored cache entry is
+        # just another artifact this job did not authenticate, and re-hashing
+        # 19 MB costs a second.
         run: |
-          mkdir -p packages/circuits/build
-          curl -sL --fail -o packages/circuits/build/pot.ptau \
-            https://storage.googleapis.com/zkevm/ptau/powersOfTau28_hez_final_14.ptau
+          source packages/circuits/scripts/ptau.sh
+          ptau_fetch packages/circuits/build/pot.ptau
 
       - name: Phase-2 ceremony (dev contribution — see ceremony.sh for the production process)
         run: bash packages/circuits/scripts/ceremony.sh
@@ -183,12 +196,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
       - run: forge install foundry-rs/forge-std --no-commit || true
       - run: forge build
       - run: forge test -vvv
       - name: Slither static analysis
-        uses: crytic/slither-action@v0.4.2
+        uses: crytic/slither-action@b52cc1cbfee9ca3e8722dd5224299d16c9a6b80f # v0.4.2
         continue-on-error: true
         with:
           target: packages/contracts

@@ -51,7 +51,7 @@ npm run typecheck
 ```
 Expected: no output + exit 0 (clean).
 
-### A2. Run all unit tests (46 tests)
+### A2. Run all unit tests (184 tests)
 ```bash
 npm test
 ```

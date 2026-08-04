@@ -20,11 +20,23 @@ PTAU="${PTAU:-$OUT/pot.ptau}"
 # workspace bin dirs on PATH the way `npm run ceremony` does.
 export PATH="$ROOT/node_modules/.bin:$ROOT/../../node_modules/.bin:$PATH"
 
+# Pinned URL + published hash live in one place, shared with CI.
+# shellcheck source=./ptau.sh
+source "$(dirname "$0")/ptau.sh"
+
 if [[ ! -f "$PTAU" ]]; then
   echo "ERROR: $PTAU not found. Download a public Powers-of-Tau file first." >&2
+  echo "  bash $(dirname "$0")/ptau.sh is sourced, not run — use:" >&2
+  echo "  source $(dirname "$0")/ptau.sh && ptau_fetch \"$PTAU\"" >&2
   echo "See https://github.com/iden3/snarkjs#7-prepare-phase-2" >&2
   exit 1
 fi
+
+# Verify BEFORE any setup runs. A custom file (PTAU=… for a bigger circuit) is
+# allowed, but must declare its own published hash — silently accepting
+# unverified parameters is exactly the hole this closes.
+echo "==> verifying Powers-of-Tau"
+ptau_verify "$PTAU" "${PTAU_BLAKE2B_EXPECTED:-$PTAU_BLAKE2B}"
 
 for name in age_gte set_membership; do
   echo "==> phase-2 for $name"

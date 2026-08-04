@@ -96,25 +96,14 @@ claims come down.
 
 | # | Item | Where | Effort |
 |---|---|---|---|
-| 3.1 | Verify downloaded artifacts (ptau, circom binary) against pinned hashes | [`ci.yml`](../.github/workflows/ci.yml), [`ceremony.sh`](../packages/circuits/scripts/ceremony.sh) | S |
-| 3.2 | Pin zkFuzz to a reviewed commit | [`ci.yml`](../.github/workflows/ci.yml) | S |
-| 3.3 | Pin third-party actions to commit SHAs + Dependabot | [`ci.yml`](../.github/workflows/ci.yml) | S |
-| 3.4 | Decide whether Slither actually blocks | [`ci.yml`](../.github/workflows/ci.yml) | S |
-| 3.5 | Add the linting/SAST the SDLC table already promises | repo-wide | M |
-| 3.6 | KMS/HSM signer for the anchor client | [`anchor-client/src/index.ts`](../packages/anchor-client/src/index.ts) | M |
-| 3.7 | Wire Picus into the circuit gate | [`ci.yml`](../.github/workflows/ci.yml) | M |
-| 3.8 | Fix stale claims in README/RUN | [`README.md`](../README.md), [`RUN.md`](../RUN.md) | S |
+| 3.1 | Fuzz `set_membership` to an actual verdict | [`ci.yml`](../.github/workflows/ci.yml) | M |
+| 3.2 | Decide whether Slither actually blocks | [`ci.yml`](../.github/workflows/ci.yml) | S |
+| 3.3 | Add the linting/SAST the SDLC table already promises | repo-wide | M |
+| 3.4 | KMS/HSM signer for the anchor client | [`anchor-client/src/index.ts`](../packages/anchor-client/src/index.ts) | M |
+| 3.5 | Wire Picus into the circuit gate | [`ci.yml`](../.github/workflows/ci.yml) | M |
+| 3.6 | Keep claims from drifting again | repo-wide | S |
 
-### 3.1 The trusted-setup story has an unverified download in it
-
-CI fetches a 19 MB `powersOfTau28_hez_final_14.ptau` over HTTPS and feeds it
-straight into phase 2, and now also fetches a prebuilt `circom` binary. TLS
-authenticates the *host*, not the *artifact*. For a project whose headline claim
-is "we eliminated the trusted-setup backdoor", pinning and checking a SHA-256 for
-both (Hermez publishes ptau hashes) is a one-hour change with outsized narrative
-value. Do the same in `ceremony.sh` so local runs are covered too.
-
-### 3.1b Fuzz `set_membership` to an actual verdict
+### 3.1 Fuzz `set_membership` to an actual verdict
 
 Run #17 fuzzed it for 20 minutes and reached generation 21 of 500 before the
 step timed out; CI now runs a deliberately bounded smoke fuzz. `age_gte`'s
@@ -124,52 +113,42 @@ of bug in a 4863-constraint Merkle circuit would be found the same way, or not
 at all. Needs an out-of-band campaign (a long-running job or a local overnight
 run) with the result recorded, before anyone generates a production key for it.
 
-### 3.2 zkFuzz is cloned from an unpinned `main`
-
-`git clone --depth 1 …/zkFuzz.git` then `cargo install --path` builds whatever
-`main` is that morning, and the new `~/.cargo/bin` cache then **freezes that
-unreviewed commit indefinitely**. A security gate whose fuzzer is a moving target
-isn't reproducible. Pin a SHA, put it in the cache key.
-
-### 3.3 Third-party actions run at floating tags
-
-`crytic/slither-action@v0.4.2` and `foundry-rs/foundry-toolchain@v1` are mutable
-refs with write access to a security-critical build. Pin all non-`actions/*` uses
-to full commit SHAs and let Dependabot propose bumps.
-
-### 3.4 Slither is advisory but documented as blocking
+### 3.2 Slither is advisory but documented as blocking
 
 [04 §7](04_SECURITY_HARDENING.md) says "any finding blocks" for contracts; the
 job sets `continue-on-error: true`. Same for `npm audit … || true` versus
 "criticals block". Pick one per gate and make the doc and the YAML agree —
 either is defensible, silently disagreeing isn't.
 
-### 3.5 No ESLint, no Semgrep, no CodeQL, no secret scanning
+### 3.3 No ESLint, no Semgrep, no CodeQL, no secret scanning
 
 The SDLC table lists all four; the repo has none (no eslint config, no CodeQL
 workflow). CodeQL and secret scanning are near-free on GitHub. ESLint with
 `eslint-plugin-security` on a zero-runtime-dep crypto codebase is worth the
 afternoon.
 
-### 3.6 Anchor key comes from the environment
+### 3.4 Anchor key comes from the environment
 
 `anchor-client/src/index.ts:43` already documents the intent ("KMS-held in
 production, never in process env long-term"). Make the signer pluggable so a KMS
 signer can be dropped in, and add the deployment runbook — key compromise here
 rewrites the anchor's trust assumptions.
 
-### 3.7 Picus
+### 3.5 Picus
 
 The documented gate is Circomspect → **Picus** → zkFuzz. Picus is the only one of
 the three that actually proves determinism/uniqueness, and it's the one that
 isn't running. Needs a Docker-capable runner step (`docker run veridise/picus`);
 nothing else in the job depends on it, so it can be added independently.
 
-### 3.8 Stale claims
+### 3.6 Keep claims from drifting again
 
-- README:16 and RUN.md:54 both say **"46 tests"**; the suite is **184**.
-- README's status section presents BBS+ as the production default (see 2.1).
-- The circuits README's CI table is current as of today's fixes — keep it that way, it's the one place the gate is described honestly.
+**Fixed:** the "46 tests" counts in README/RUN now read 184, and the README
+status section states plainly that BBS+ is not implemented rather than calling
+it the production default.
+
+What remains is the *mechanism*, not the instances: nothing stops the next
+claim from drifting.
 
 A cheap structural fix: one **claim → code → test → CI evidence** matrix (a new
 `10_STATUS_MATRIX.md`, or a section here) that gets updated in the same PR as the
@@ -209,11 +188,11 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 ## 5. Suggested order
 
-1. **This week, cheap and high-value:** 3.1 (artifact hashes), 3.2/3.3 (pin fuzzer + actions), 3.8 (stale claims). All small, all reduce either risk or embarrassment. *(HTTP hardening was the first of these and is done.)*
+1. ~~Cheap and high-value: HTTP hardening, artifact hashes, pinned fuzzer + actions, stale claims.~~ **Done.**
 2. **Next:** 2.2 (persistence) — everything about revocation and transparency is theatre until state survives a restart.
-3. **Then:** 3.5 + 3.4 (SAST in, gates honest), 3.7 (Picus) — completes the SDLC table for real.
+3. **Then:** 3.3 + 3.2 (SAST in, gates honest), 3.5 (Picus) — completes the SDLC table for real.
 4. **The big rocks, pick by audience:** 2.1 (BBS+) if the pitch is privacy/unlinkability; 2.4 + native proving if the pitch is a shippable wallet; 2.3 if `set_membership` is part of the story at all.
-5. **Ongoing:** P2 testing depth, and the status matrix so §3.8 never recurs.
+5. **Ongoing:** P2 testing depth, and the status matrix so §3.6 never recurs.
 
 ---
 

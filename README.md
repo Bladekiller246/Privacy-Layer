@@ -13,7 +13,7 @@ built-in crypto with zero runtime dependencies**, plus real ZK circuits, a Solid
 anchor contract, backend services, a verifier SDK, and a mobile-wallet core.
 
 ```
-$ npm test        # 46 tests, real Ed25519 / VC / Merkle / status / replay-protection
+$ npm test        # 184 tests, real Ed25519 / VC / Merkle / status / replay-protection / recovery
 $ npm run demo    # full issuance → selective-disclosure presentation → verify → consent anchoring
 ```
 
@@ -95,12 +95,20 @@ Start at [`docs/README.md`](docs/README.md):
 
 ## Status
 
-Reference implementation of the protocol and services. The default cryptographic
-suite here is Ed25519 + hash-based selective disclosure (real and correct); the
-**production unlinkable rail is BBS+** (`bbs-2023` cryptosuite), which plugs into
-the same `DataIntegrity` / presentation interfaces. ZK proving in production uses
-native mopro/rapidsnark. See [`docs/05_TECH_STACK.md`](docs/05_TECH_STACK.md) for
-the full production stack.
+Reference implementation of the protocol and services. The cryptographic suite
+in this code is Ed25519 + hash-based selective disclosure — real and correct,
+and what every test and the demo exercise.
+
+**BBS+ (`bbs-2023`) is the intended production rail and is NOT implemented
+yet.** The suite-agnostic `DataIntegrity` / presentation interfaces it needs are
+in place, but until it lands an issuer signature remains a stable correlation
+handle across verifiers, so *unlinkability* is a design property here rather
+than a delivered one. Native ZK proving (mopro/rapidsnark) is likewise not
+wired.
+
+What is and is not built, with file references, is tracked honestly in
+[`docs/09_IMPROVEMENT_BACKLOG.md`](docs/09_IMPROVEMENT_BACKLOG.md); the
+production stack is in [`docs/05_TECH_STACK.md`](docs/05_TECH_STACK.md).
 
 ## License
 

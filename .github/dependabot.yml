@@ -1,0 +1,46 @@
+# Dependency updates.
+#
+# The point of pinning actions to commit SHAs (ci.yml) is that nothing in the
+# build changes without a reviewed commit. The cost is that pins go stale
+# silently, including through security releases — so the pinning only works if
+# something is watching. That is this file's whole job.
+#
+# Dependabot rewrites the SHA and updates the `# vX.Y.Z` comment beside it, so
+# a bump arrives as a reviewable PR rather than as an invisible change to what
+# a floating tag points at.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    labels:
+      - dependencies
+      - ci
+
+  # Root manifest only: this is an npm workspaces monorepo, so the lockfile at
+  # the root covers every package.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    labels:
+      - dependencies
+    groups:
+      # Type packages and test tooling churn constantly and carry no runtime
+      # risk; batching them keeps the signal in the un-grouped PRs, which are
+      # the ones touching code that actually ships.
+      dev-tooling:
+        patterns:
+          - "@types/*"
+          - typescript
+          - tsx
+        update-types:
+          - minor
+          - patch
