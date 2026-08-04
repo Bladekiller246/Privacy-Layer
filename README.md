@@ -42,6 +42,7 @@ $ npm run demo    # full issuance → selective-disclosure presentation → veri
 | [`packages/issuer-service`](packages/issuer-service) | OpenID4VCI-style issuance + status-list publishing (Express) | core, express |
 | [`packages/consent-manager`](packages/consent-manager) | Off-chain Merkle transparency log service (Express) | core, express |
 | [`packages/trust-registry`](packages/trust-registry) | Signed, versioned issuer/verifier allow-list (Express) | core, express |
+| [`packages/service-hardening`](packages/service-hardening) | Express hardening shared by the three services: security headers, bounded rate limiting (admin endpoints included), deny-by-default CORS, pseudonymized audit logs | **none** (express is a peer) |
 | [`apps/wallet`](apps/wallet) | React Native / Expo wallet; UI-agnostic logic in `src/walletCore.ts` (tested) | core, circuits, sdk |
 
 ## Quickstart

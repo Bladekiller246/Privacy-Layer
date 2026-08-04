@@ -25,6 +25,7 @@
  * HSM/KMS-backed (04_SECURITY_HARDENING §4/V10).
  */
 import express from "express";
+import { hardenApp, adminRateLimit, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
 import { secretsMatch } from "@privacylayer/core";
 import { IssuerService, resolveIssuerSeed } from "./issuer.js";
 
@@ -79,7 +80,26 @@ function requireIssuerAdmin(req: express.Request, res: express.Response, next: e
 }
 
 const app = express();
+
+// Baseline hardening before any route. The status list is meant to be fetched
+// by browser wallets, so ISSUER_ALLOWED_ORIGINS (comma-separated) opts specific
+// origins in; unset means no cross-origin reads at all.
+const allowOrigins = (process.env.ISSUER_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+hardenApp(app, {
+  service: "issuer",
+  ...(allowOrigins.length ? { cors: { allowOrigins } } : {}),
+});
 app.use(express.json({ limit: "256kb" }));
+
+/**
+ * ISSUER_ADMIN_TOKEN mints credentials and revokes them. `secretsMatch` closed
+ * the timing channel (Fix 5); this closes the volume one — 10 attempts per 15
+ * minutes per client, rather than unlimited guessing.
+ */
+const adminLimiter = adminRateLimit();
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, issuer: issuer.name, did: issuer.did });
@@ -108,7 +128,7 @@ app.get("/.well-known/did.json", (_req, res) => {
   });
 });
 
-app.post("/credential-offer", requireIssuerAdmin, (req, res) => {
+app.post("/credential-offer", adminLimiter, requireIssuerAdmin, (req, res) => {
   const { types, claims, validUntil } = req.body ?? {};
   if (!Array.isArray(types) || typeof claims !== "object" || claims === null) {
     return res.status(400).json({ error: "types[] and claims{} required" });
@@ -148,7 +168,7 @@ app.get("/status/:id", (_req, res) => {
   });
 });
 
-app.post("/admin/revoke", requireIssuerAdmin, (req, res) => {
+app.post("/admin/revoke", adminLimiter, requireIssuerAdmin, (req, res) => {
   const { index, revoke } = req.body ?? {};
   if (typeof index !== "number") return res.status(400).json({ error: "index (number) required" });
   if (revoke === false) issuer.unrevoke(index);
@@ -156,8 +176,14 @@ app.post("/admin/revoke", requireIssuerAdmin, (req, res) => {
   return res.json({ ok: true, index, revoked: revoke !== false });
 });
 
+// Terminal middleware — must come after every route.
+app.use(notFound());
+app.use(errorHandler());
+
 if (process.env.NODE_ENV !== "test") {
-  app.listen(PORT, () => {
+  // Bound how long one connection may hold the process: Node's defaults let a
+  // handful of slow-header connections (slowloris) occupy sockets indefinitely.
+  applyServerTimeouts(app.listen(PORT, () => {
     console.log(`[issuer] ${issuer.name}`);
     console.log(`[issuer] DID: ${issuer.did}`);
     console.log(`[issuer] listening on ${BASE_URL}`);
@@ -166,7 +192,7 @@ if (process.env.NODE_ENV !== "test") {
         ? "[issuer] admin actions ENABLED (bearer token required for /credential-offer, /admin/revoke)"
         : "[issuer] admin actions DISABLED — set ISSUER_ADMIN_TOKEN to enable /credential-offer and /admin/revoke",
     );
-  });
+  }));
 }
 
 export { app, issuer };

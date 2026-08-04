@@ -30,6 +30,7 @@
  * against a current root unexpectedly fails.
  */
 import express from "express";
+import { hardenApp, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
 import { MerkleLog, hexToBytes, verifyInclusion, type InclusionProof } from "@privacylayer/core";
 import { AnchorClient, anchorClientOptionsFromEnv } from "@privacylayer/anchor-client";
 
@@ -41,6 +42,17 @@ const anchorOptions = anchorClientOptionsFromEnv(process.env);
 const anchorClient = anchorOptions ? new AnchorClient(anchorOptions) : undefined;
 
 const app = express();
+
+// The consent log takes writes from every wallet, so it gets the same baseline
+// as the others. CONSENT_ALLOWED_ORIGINS opts browser wallets in explicitly.
+const allowOrigins = (process.env.CONSENT_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+hardenApp(app, {
+  service: "consent",
+  ...(allowOrigins.length ? { cors: { allowOrigins, allowMethods: ["GET", "POST", "OPTIONS"] } } : {}),
+});
 app.use(express.json({ limit: "64kb" }));
 
 app.get("/health", (_req, res) => res.json({ ok: true, size: log.size }));
@@ -100,15 +112,21 @@ app.post("/anchor", (_req, res) => {
   );
 });
 
+// Terminal middleware — must come after every route.
+app.use(notFound());
+app.use(errorHandler());
+
 if (process.env.NODE_ENV !== "test") {
-  app.listen(PORT, () => {
+  // Bound how long one connection may hold the process: Node's defaults let a
+  // handful of slow-header connections (slowloris) occupy sockets indefinitely.
+  applyServerTimeouts(app.listen(PORT, () => {
     console.log(`[consent-manager] listening on http://localhost:${PORT}`);
     console.log(
       anchorClient
         ? "[consent-manager] on-chain anchoring ENABLED"
         : "[consent-manager] on-chain anchoring DISABLED — set ANCHOR_RPC_URL/ANCHOR_DEPLOYER_PRIVATE_KEY/ANCHOR_CONTRACT_ADDRESS to enable",
     );
-  });
+  }));
 }
 
 export { app, log };

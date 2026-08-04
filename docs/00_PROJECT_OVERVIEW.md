@@ -436,6 +436,7 @@ notify the user itself.
 | [`packages/contracts`](../packages/contracts) | `PrivacyLayerAnchor.sol` — stores Merkle roots and verification-key hashes, nothing else |
 | [`packages/verifier-sdk`](../packages/verifier-sdk) | ~10 lines for a verifier to integrate, failing **closed** by default |
 | [`packages/issuer-service`](../packages/issuer-service), [`consent-manager`](../packages/consent-manager), [`trust-registry`](../packages/trust-registry) | The three backend services |
+| [`packages/service-hardening`](../packages/service-hardening) | Security headers, bounded rate limiting, deny-by-default CORS, pseudonymized audit logging — zero runtime dependencies |
 | [`apps/wallet`](../apps/wallet) | React Native wallet; UI-agnostic logic in `walletCore.ts` |
 
 **141 unit tests**, a typechecked monorepo, Foundry tests for the contract, and a

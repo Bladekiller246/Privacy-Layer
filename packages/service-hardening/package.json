@@ -1,0 +1,22 @@
+{
+  "name": "@privacylayer/service-hardening",
+  "version": "0.1.0",
+  "description": "Express hardening shared by the three PrivacyLayer services: security headers, a dependency-free bounded rate limiter, deny-by-default CORS, privacy-preserving audit logging, and error handling that never leaks internals. Zero runtime dependencies (express is a peer).",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "main": "./src/index.ts",
+  "peerDependencies": {
+    "express": "^4.21.2"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  }
+}

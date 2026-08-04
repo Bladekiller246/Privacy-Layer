@@ -83,6 +83,9 @@ verification evidence of each):
 | PQ note | BBS+/BLS and BN254 are not PQ-safe | Crypto-agility layer: suite identifiers versioned in schemas; PQ migration tracked as roadmap risk, aligned with NIST PQC and W3C cryptosuite evolution |
 
 ## 4. Platform & API hardening
+
+> **Implemented (baseline):** [`packages/service-hardening`](../packages/service-hardening/) — security headers, a bounded in-process rate limiter (10 admin attempts / 15 min, 300 requests / min global), deny-by-default CORS, pseudonymized audit logging, opaque error responses, and slowloris timeouts, mounted in all three services. **Still design-only:** OAuth 2.1 + DPoP, mTLS, JSON-schema validation per endpoint, and a *shared* rate-limit store (the current limiter is per process, so N replicas means N× the limit).
+
 - **AuthN/Z:** OAuth 2.1 + DPoP sender-constrained tokens for issuer/verifier APIs; mTLS between internal services; least-privilege service accounts.
 - **Input handling:** strict JSON schema validation on every endpoint; JSON-LD processing sandboxed (remote-context fetching **disabled** — contexts pinned & versioned, killing a known VC parsing/SSRF vector).
 - **Rate limiting & anti-enumeration** on issuance and consent endpoints; audit logging (operational logs contain DIDs' blinded hashes only).

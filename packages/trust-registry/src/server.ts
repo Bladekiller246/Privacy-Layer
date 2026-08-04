@@ -20,6 +20,7 @@
  *   GET  /health
  */
 import express from "express";
+import { hardenApp, adminRateLimit, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
 import {
   createHolderKey,
   canonicalize,
@@ -117,7 +118,28 @@ function signSnapshot(): { snapshot: Snapshot; proofValue: string; registryDid: 
 }
 
 const app = express();
+
+// Baseline hardening BEFORE any route: headers, audit log, global rate limit.
+// CORS is opt-in per deployment — browser wallets fetching /registry need their
+// origin listed in REGISTRY_ALLOWED_ORIGINS (comma-separated); everything else
+// is denied, and a wildcard is never emitted.
+const allowOrigins = (process.env.REGISTRY_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+hardenApp(app, {
+  service: "trust-registry",
+  ...(allowOrigins.length ? { cors: { allowOrigins } } : {}),
+});
 app.use(express.json({ limit: "256kb" }));
+
+/**
+ * Admin writes decide which DID is "IIT Bombay", so they get their own, far
+ * tighter budget: 10 attempts per 15 minutes per client. `secretsMatch` already
+ * removes the timing side channel on REGISTRY_ADMIN_TOKEN — this removes the
+ * volume one.
+ */
+const adminLimiter = adminRateLimit();
 
 app.get("/health", (_req, res) => res.json({ ok: true, version: snapshot.version, entries: snapshot.entries.length }));
 
@@ -129,7 +151,7 @@ app.get("/registry/:did", (req, res) => {
   return res.json(entry);
 });
 
-app.post("/admin/entry", requireAdmin, (req, res) => {
+app.post("/admin/entry", adminLimiter, requireAdmin, (req, res) => {
   const { did, name, role, publicKeyMultibase, schemas, revoked } = req.body ?? {};
   if (typeof did !== "string" || typeof name !== "string" || (role !== "issuer" && role !== "verifier")) {
     return res.status(400).json({ error: "did, name, role('issuer'|'verifier') required" });
@@ -150,7 +172,7 @@ app.post("/admin/entry", requireAdmin, (req, res) => {
   return res.json(signed);
 });
 
-app.post("/admin/anchor", requireAdmin, (_req, res) => {
+app.post("/admin/anchor", adminLimiter, requireAdmin, (_req, res) => {
   if (!anchorClient) {
     return res.status(503).json({
       error: "on-chain anchoring is not configured: set ANCHOR_RPC_URL, ANCHOR_DEPLOYER_PRIVATE_KEY, ANCHOR_CONTRACT_ADDRESS",
@@ -163,8 +185,14 @@ app.post("/admin/anchor", requireAdmin, (_req, res) => {
   );
 });
 
+// Terminal middleware — must come after every route.
+app.use(notFound());
+app.use(errorHandler());
+
 if (process.env.NODE_ENV !== "test") {
-  app.listen(PORT, () => {
+  // Bound how long one connection may hold the process: Node's defaults let a
+  // handful of slow-header connections (slowloris) occupy sockets indefinitely.
+  applyServerTimeouts(app.listen(PORT, () => {
     console.log(`[trust-registry] DID: ${registryKey.did}`);
     console.log(`[trust-registry] listening on http://localhost:${PORT}`);
     console.log(
@@ -177,7 +205,7 @@ if (process.env.NODE_ENV !== "test") {
         ? "[trust-registry] on-chain anchoring ENABLED"
         : "[trust-registry] on-chain anchoring DISABLED — set ANCHOR_RPC_URL/ANCHOR_DEPLOYER_PRIVATE_KEY/ANCHOR_CONTRACT_ADDRESS to enable",
     );
-  });
+  }));
 }
 
 export { app, snapshot, registryKey };

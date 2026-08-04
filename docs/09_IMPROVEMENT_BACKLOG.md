@@ -25,9 +25,9 @@ Worth stating plainly, because the backlog only makes sense against it:
 
 | Area | Real today | Not there yet |
 |---|---|---|
-| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 169 tests green | BBS+ unlinkability |
+| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 184 tests green | BBS+ unlinkability |
 | Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI; `age_gte` range-checked and fuzzed to a verdict | `set_membership` has no TS caller and has never been fuzzed to completion; Picus not wired |
-| Services | Issuer, consent, registry — all three run, authenticated admin writes | No persistence, no HTTP hardening |
+| Services | Issuer, consent, registry — all three run, authenticated admin writes, hardened HTTP surface ([`service-hardening`](../packages/service-hardening/), 15 tests) | **No persistence** |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
 | Wallet | `walletCore.ts` logic is tested; RN screens exist | Native keystore module, attestation, native proving |
 | Recovery | Multi-device accounts, recovery policies, rotation by device / offline key / m-of-n guardians ([`core/src/recovery/`](../packages/core/src/recovery/), 28 tests) | The delay/notification state machine that would *enforce* the veto window; offline mnemonic; encrypted backup — [10_DEVICE_LOSS_AND_RECOVERY](10_DEVICE_LOSS_AND_RECOVERY.md) Phases 2–4 |
@@ -41,8 +41,7 @@ Worth stating plainly, because the backlog only makes sense against it:
 | 2.1 | BBS+ (`bbs-2023`) unlinkable rail | [`core/src/vc/dataIntegrity.ts`](../packages/core/src/vc/dataIntegrity.ts) | L |
 | 2.2 | Durable storage for all three services | [`consent-manager`](../packages/consent-manager/src/server.ts), [`issuer-service`](../packages/issuer-service/src/issuer.ts) | M |
 | 2.3 | Wire `set_membership` to TypeScript, or label it experimental | [`circuits/src/`](../packages/circuits/src/) | M |
-| 2.4 | HTTP hardening on the three Express services | all `*/src/server.ts` | S |
-| 2.5 | Native secure keystore + issuer-side attestation check | [`wallet/app/native/SecureKeystore.ts`](../apps/wallet/app/native/SecureKeystore.ts) | L |
+| 2.4 | Native secure keystore + issuer-side attestation check | [`wallet/app/native/SecureKeystore.ts`](../apps/wallet/app/native/SecureKeystore.ts) | L |
 
 ### 2.1 BBS+ is the documented production default and does not exist
 
@@ -83,16 +82,7 @@ and a `verifier-sdk` predicate mirroring [`agePredicate.ts`](../packages/verifie
 or drop it to "experimental" in the package README table so the CI cost is an
 explicit choice.
 
-### 2.4 The services have no HTTP hardening at all
-
-No `helmet`, no rate limiting, no CORS policy, no body-size cap, no request
-logging — grepping for any of them across `packages/` returns nothing. The admin
-bearer tokens added in [Fix 2 / Fix 5](07_SECURITY_FIXES.md) are therefore
-**unthrottled**: an attacker gets unlimited guesses. This is the cheapest P0 in
-the list (an afternoon) and closes the gap between §4 "Platform & API hardening"
-in the hardening doc and the code.
-
-### 2.5 The wallet's hardware guarantees are an interface
+### 2.4 The wallet's hardware guarantees are an interface
 
 `SecureKeystore.ts` is a well-specified TypeScript interface plus a note saying
 "wire this to react-native-keychain / a StrongBox module". Threat-model items
@@ -177,7 +167,7 @@ nothing else in the job depends on it, so it can be added independently.
 
 ### 3.8 Stale claims
 
-- README:16 and RUN.md:54 both say **"46 tests"**; the suite is **169**.
+- README:16 and RUN.md:54 both say **"46 tests"**; the suite is **184**.
 - README's status section presents BBS+ as the production default (see 2.1).
 - The circuits README's CI table is current as of today's fixes — keep it that way, it's the one place the gate is described honestly.
 
@@ -193,7 +183,7 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 - **Path filters.** A docs-only push currently runs the full ZK job (~4 min cold). `paths:` on the circuits job, or a `changed-files` guard, cuts most runs to seconds.
 - **Split lint from the heavy pipeline.** Circomspect needs neither circom nor the ceremony; as its own job it fails in ~1 min instead of after the tool builds.
-- **Coverage.** `node --test --experimental-test-coverage` with a floor, reported per package. 169 tests is meaningless without knowing what they cover.
+- **Coverage.** `node --test --experimental-test-coverage` with a floor, reported per package. 184 tests is meaningless without knowing what they cover.
 - **`npm ci --prefer-offline --no-audit --no-fund`** in all four jobs — a few seconds each, free.
 - **A macOS runner** if the wallet ever gets an iOS build.
 
@@ -219,10 +209,10 @@ code. Drift happened three times already; a checklist beats good intentions.
 
 ## 5. Suggested order
 
-1. **This week, cheap and high-value:** 2.4 (HTTP hardening), 3.1 (artifact hashes), 3.2/3.3 (pin fuzzer + actions), 3.8 (stale claims). All small, all reduce either risk or embarrassment.
+1. **This week, cheap and high-value:** 3.1 (artifact hashes), 3.2/3.3 (pin fuzzer + actions), 3.8 (stale claims). All small, all reduce either risk or embarrassment. *(HTTP hardening was the first of these and is done.)*
 2. **Next:** 2.2 (persistence) — everything about revocation and transparency is theatre until state survives a restart.
 3. **Then:** 3.5 + 3.4 (SAST in, gates honest), 3.7 (Picus) — completes the SDLC table for real.
-4. **The big rocks, pick by audience:** 2.1 (BBS+) if the pitch is privacy/unlinkability; 2.5 + native proving if the pitch is a shippable wallet; 2.3 if `set_membership` is part of the story at all.
+4. **The big rocks, pick by audience:** 2.1 (BBS+) if the pitch is privacy/unlinkability; 2.4 + native proving if the pitch is a shippable wallet; 2.3 if `set_membership` is part of the story at all.
 5. **Ongoing:** P2 testing depth, and the status matrix so §3.8 never recurs.
 
 ---
