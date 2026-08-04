@@ -13,7 +13,6 @@ import {
   verify as nodeVerify,
   createPrivateKey,
   createPublicKey,
-  type JsonWebKey,
 } from "node:crypto";
 import { b64uToBytes } from "./encoding.js";
 
@@ -40,8 +39,11 @@ function publicKeyObjectFromRaw(publicKey: Uint8Array) {
 
 export function generateEd25519(): Ed25519KeyPair {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const pubJwk = publicKey.export({ format: "jwk" }) as JsonWebKey;
-  const privJwk = privateKey.export({ format: "jwk" }) as JsonWebKey;
+  // No `as JsonWebKey` cast: @types/node moved that interface into a namespace
+  // in v26, and `export({ format: "jwk" })` is already typed as the JWK shape
+  // in both v22 and v26 — so the cast was never load-bearing, only breaking.
+  const pubJwk = publicKey.export({ format: "jwk" });
+  const privJwk = privateKey.export({ format: "jwk" });
   return {
     publicKey: b64uToBytes(pubJwk.x as string),
     secretKey: b64uToBytes(privJwk.d as string),

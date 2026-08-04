@@ -34,7 +34,7 @@ test("happy path: a genuine DID Auth response verifies and returns the holder DI
   const assertion = respondAsHolder(holder, challenge);
 
   const result = verifyDidAuth(assertion, challenge);
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.equal(result.did, holder.did);
 });
 

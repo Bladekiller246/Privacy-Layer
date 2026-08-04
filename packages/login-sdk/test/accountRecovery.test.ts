@@ -53,7 +53,7 @@ test("a second device logs into the SAME account — the whole point of enrollin
   for (const device of [phone, tablet]) {
     const challenge = challengeFrom(rp);
     const result = verifyDidAuthForAccount(respondAsHolder(device, challenge), challenge, policy);
-    assert.equal(result.verified, true, result.reason);
+    assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
     assert.equal(result.did, device.did, "the RP still learns which device signed in");
     assert.equal(result.account, phone.did, "but the ACCOUNT is the policy subject, not the device");
   }
@@ -112,7 +112,7 @@ test("end to end: lost phone, recovered by guardians, old phone cut off", () => 
   stmt = signRotationStatement(stmt, guardians[2]!.did, guardians[2]!.keyPair.secretKey);
 
   const check = verifyRotationStatement(stmt, policy, { nonce: rpNonce, audience: AUDIENCE, at });
-  assert.equal(check.verified, true, check.reason);
+  assert.equal(check.verified, true, check.reason ?? "expected verification to succeed");
   assert.equal(check.authority, "guardians");
   assert.equal(check.effectiveAt, "2026-08-03T00:00:00.000Z", "48h for the real owner to veto");
 
@@ -121,7 +121,7 @@ test("end to end: lost phone, recovered by guardians, old phone cut off", () => 
 
   const after = challengeFrom(rp);
   const recovered = verifyDidAuthForAccount(respondAsHolder(newPhone, after), after, rotated);
-  assert.equal(recovered.verified, true, recovered.reason);
+  assert.equal(recovered.verified, true, recovered.reason ?? "expected verification to succeed");
   assert.equal(recovered.account, newPhone.did);
 
   const thiefAttempt = challengeFrom(rp);
@@ -159,7 +159,7 @@ test("end to end: a surviving second device recovers with no delay at all", () =
   );
 
   const check = verifyRotationStatement(stmt, policy, { nonce: "n1", audience: AUDIENCE, at });
-  assert.equal(check.verified, true, check.reason);
+  assert.equal(check.verified, true, check.reason ?? "expected verification to succeed");
   assert.equal(check.effectiveAt, at.toISOString(), "no veto window is needed when you already hold a key");
 
   const rotated = applyRotation(policy, stmt);
