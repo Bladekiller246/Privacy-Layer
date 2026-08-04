@@ -33,7 +33,7 @@ function setup() {
 test("issued credential verifies against issuer did:key", () => {
   const { issued } = setup();
   const res = verifyCredential(issued.credential);
-  assert.equal(res.verified, true, res.reason);
+  assert.equal(res.verified, true, res.reason ?? "expected verification to succeed");
 });
 
 test("tampering with a signed credential breaks verification", () => {
@@ -51,7 +51,7 @@ test("selective disclosure reveals only chosen claims", () => {
   const sd = issued.credential.credentialSubject._sd as string[];
 
   const result = verifyDisclosures(sd, presented);
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.deepEqual(Object.keys(result.claims), ["degree"]);
   assert.equal(result.claims.degree, "B.Tech Computer Engineering");
 });

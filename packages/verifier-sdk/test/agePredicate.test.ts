@@ -50,7 +50,7 @@ test("happy path: a genuine, correctly-bound proof verifies and reports qualifie
   const assertion = await proveFor(request, new Date(Date.UTC(2000, 0, 1)), 18);
 
   const result = await verifyAgePredicate(assertion, request, new Date(Date.UTC(2026, 6, 18)));
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.equal(result.qualifies, true);
 });
 
@@ -60,7 +60,7 @@ test("a genuine proof of NOT qualifying: verified=true (the proof is real), qual
   const assertion = await proveFor(request, new Date(Date.UTC(2020, 0, 1)), 18); // too young
 
   const result = await verifyAgePredicate(assertion, request, new Date(Date.UTC(2026, 6, 18)));
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.equal(result.qualifies, false, "an honest proof of not qualifying must not be reported as qualifying");
 });
 

@@ -59,7 +59,7 @@ test("wallet responds to a request revealing only requested claims + full verify
     trustRegistry: registryFor(issuer.did),
     requireStatus: false,
   });
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.deepEqual(Object.keys(result.claims), ["degree"]);
   assert.equal(result.claims.degree, "B.Tech");
 });
@@ -163,7 +163,7 @@ test("wallet answers a genuine DID Auth login challenge; the RP recovers the hol
   assert.deepEqual(assertion.verifiableCredential, [], "login discloses no credential");
 
   const result = verifyDidAuth(assertion, challenge);
-  assert.equal(result.verified, true, result.reason);
+  assert.equal(result.verified, true, result.reason ?? "expected verification to succeed");
   assert.equal(result.did, wallet.didFor(rp.did), "the RP learns the wallet's pairwise DID for this relationship");
 });
 
@@ -190,7 +190,7 @@ test("the same wallet presents a STABLE, pairwise DID to the same RP across sepa
   const challenge2 = buildAuthChallengeForTest(rp); // a fresh nonce, same RP
   const second = verifyDidAuth(wallet.didAuthRespond(challenge2), challenge2);
 
-  assert.equal(first.verified, true, first.reason);
-  assert.equal(second.verified, true, second.reason);
+  assert.equal(first.verified, true, first.reason ?? "expected verification to succeed");
+  assert.equal(second.verified, true, second.reason ?? "expected verification to succeed");
   assert.equal(first.did, second.did, "logins to the same RP must resolve to the same pairwise DID, so sessions persist");
 });

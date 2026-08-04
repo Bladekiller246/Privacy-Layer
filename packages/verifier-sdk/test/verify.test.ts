@@ -86,7 +86,7 @@ test("happy path: verifies and discloses only the degree", () => {
     statusLists: s.statusLists,
     requireStatus: true,
   });
-  assert.equal(res.verified, true, res.reason);
+  assert.equal(res.verified, true, res.reason ?? "expected verification to succeed");
   assert.deepEqual(Object.keys(res.claims), ["degree"]);
   assert.equal(res.claims.degree, "B.Tech Computer Engineering");
   assert.equal(res.perCredential[0]!.issuerTrusted, true);
