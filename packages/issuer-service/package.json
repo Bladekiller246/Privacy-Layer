@@ -18,11 +18,11 @@
   },
   "dependencies": {
     "@privacylayer/core": "*",
-    "express": "^4.21.2",
+    "express": "^5.2.1",
     "@privacylayer/service-hardening": "*"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21"
+    "@types/express": "^5.0.6"
   },
   "scripts": {
     "start": "node --import tsx src/server.ts",
