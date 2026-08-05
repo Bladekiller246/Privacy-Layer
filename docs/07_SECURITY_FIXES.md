@@ -678,6 +678,73 @@ deep campaign against `set_membership` is owed before any production key.
 
 ---
 
+## Fix 9 - Mix entropy sources on the key path (Coldcard class)
+
+**Files:** `packages/core/src/crypto/entropy.ts` (new),
+`packages/core/src/crypto/ed25519.ts`, `packages/core/src/crypto/hash.ts`,
+`packages/core/test/entropy.test.ts`
+
+**Prompted by:** the Coinkite/Coldcard theft of ~1,800 BTC (~$116M) in July
+2026. Not a fix for a bug found in this codebase - a defence against the class
+of bug, added because the class is fatal and silent.
+
+### What happened there
+
+Coldcard firmware v4.0.0 (March 2021) generated seeds from a weak software PRNG
+instead of the hardware TRNG on the same board. The TRNG was never broken; it
+simply left the code path. Every seed it produced was a well-formed key, every
+signature verified, and the entropy space collapsed to roughly 2^40 - brute
+forced offline, no malware, no physical access. Undetected for five years, then
+7,300 addresses drained in under an hour.
+
+### Why our previous position was not good enough
+
+Every byte of randomness in this repo came from a single generator
+(`node:crypto` `randomBytes` / `generateKeyPairSync`). That generator is sound,
+and the audit found no `Math.random`, no seeded PRNG, no test backdoor. But
+"one sound source" is exactly what Coinkite had, and the failure was not that
+the source went bad - it was that a different source silently took its place.
+
+The gap that made this concrete rather than theoretical: `apps/wallet` depends
+on `@privacylayer/core`, and `core` imports `node:crypto`. **React Native has no
+`node:crypto`.** The day the wallet ships, something must supply crypto, and the
+usual React Native answer is a polyfill - the exact substitution that killed
+Coldcard, in the exact place we generate holder keys.
+
+### The change
+
+1. **Mixing.** `collectSeed()` derives key material from EVERY registered source at once, SHA-256 over a name-tagged, length-prefixed concatenation. If any single source is sound, the output is sound - so one path degrading cannot weaken a key.
+2. **Fail closed.** Fewer than two sources, a source that throws, wrong length, a stuck (all-identical) source, or two sources returning identical bytes: all refuse to produce key material. A missing generator is a crash, never a downgrade.
+3. **Full-width draws.** Every source is drawn at 256 bits regardless of the request, so a 16-byte salt is mixed from no less material than a key - and the stuck-source check has enough bytes to be meaningful.
+4. **Nonces and salts too.** `randomBytes`/`randomSalt` route through the same mixer. A weak consent-receipt salt makes the blinded transparency log guessable; a weak presentation nonce makes replay predictable. Same class, same defence.
+5. **Platforms ADD sources.** A React Native build registers a StrongBox/Secure-Enclave source and it is mixed WITH the OS CSPRNG, never substituted for it. "We have good hardware" is what Coldcard could say the whole time.
+
+### What this does NOT do, stated plainly
+
+It does not detect a source with a small seed space. **No output test can** - a
+PRNG seeded with 40 bits produces output that passes every statistical test
+there is; the weakness lives in the seed space, invisible downstream. Health
+checks catch a source that is DEAD, never one that is merely SMALL. Mixing is
+the defence against small; the health checks only stop us folding in bytes we
+can prove are worthless.
+
+### Verification
+
+- **Known-answer test**: with both sources fixed, the seed is pinned to a constant. This fails the moment any other byte source reaches the key path - the exact regression Coinkite shipped, and the test that would have failed their CI in March 2021.
+- Code-path assertions: every registered source is provably consumed; changing one source changes the key.
+- Nine fail-closed tests covering each refusal above.
+- Collision canary: 2,000 real keys, all distinct.
+- 15 new tests; suite 184 -> 199, typecheck clean, demo unaffected.
+
+### Still open
+
+The wallet's React Native entropy source does not exist yet, because the native
+keystore does not (backlog 2.4). What has changed is the failure mode: a wallet
+build that forgets to register a real source now throws instead of silently
+accepting a polyfilled `Math.random`.
+
+---
+
 ## Audit findings — status
 
 | # | Finding | Severity | Status |
@@ -689,6 +756,7 @@ deep campaign against `set_membership` is owed before any production key.
 | 3 | Issuer service mints credentials without auth | Critical | ✅ Fixed (Fix 5) — `/credential-offer` and `/admin/revoke` gated; `/credential` intentionally left open, see Fix 5 for why |
 | 5 | `verifyInclusion` validates against the proof's own root | High | ✅ Fixed (Fix 6) — caller must supply a trusted `expectedRoot`; see Fix 6 for the adjacent consistency-proof limitation this surfaced |
 | — | `age_gte` comparator inputs unconstrained → forgeable age proof | Critical | ✅ Fixed (Fix 8) — found by zkFuzz in CI run #17, not by the source audit |
+| — | Key generation depended on a single entropy source (Coldcard class) | Hardening | ✅ Fixed (Fix 9) — mixed sources, fail-closed, known-answer pinned |
 | — | Ephemeral issuer key (new DID every restart) | Medium | ✅ Fixed (Fix 4) |
 | — | `did:web` issuer identity (domain-proof of name) | — | ✅ Fixed (Fix 3) |
 

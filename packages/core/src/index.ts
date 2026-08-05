@@ -9,6 +9,7 @@
 // Crypto primitives
 export * from "./crypto/encoding.js";
 export * from "./crypto/hash.js";
+export * from "./crypto/entropy.js";
 export * from "./crypto/ed25519.js";
 export * from "./crypto/aead.js";
 export * from "./crypto/constantTime.js";

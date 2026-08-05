@@ -8,13 +8,12 @@
  * secretKey is the 32-byte Ed25519 seed. publicKey is the raw 32-byte point.
  */
 import {
-  generateKeyPairSync,
   sign as nodeSign,
   verify as nodeVerify,
   createPrivateKey,
   createPublicKey,
 } from "node:crypto";
-import { b64uToBytes } from "./encoding.js";
+import { collectSeed } from "./entropy.js";
 
 export interface Ed25519KeyPair {
   publicKey: Uint8Array; // 32 bytes
@@ -38,16 +37,17 @@ function publicKeyObjectFromRaw(publicKey: Uint8Array) {
 }
 
 export function generateEd25519(): Ed25519KeyPair {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  // No `as JsonWebKey` cast: @types/node moved that interface into a namespace
-  // in v26, and `export({ format: "jwk" })` is already typed as the JWK shape
-  // in both v22 and v26 — so the cast was never load-bearing, only breaking.
-  const pubJwk = publicKey.export({ format: "jwk" });
-  const privJwk = privateKey.export({ format: "jwk" });
-  return {
-    publicKey: b64uToBytes(pubJwk.x as string),
-    secretKey: b64uToBytes(privJwk.d as string),
-  };
+  // The seed is MIXED from every registered entropy source rather than taken
+  // from one generator (see entropy.ts). Coldcard's 2026 loss came from a
+  // single source silently dropping off the code path while still producing
+  // well-formed keys; mixing means one sound source is enough to keep a key
+  // strong, and fewer than two sources refuses to produce a key at all.
+  //
+  // Note this also replaces the old generateKeyPairSync + JWK export dance:
+  // deriving the public key from the seed is fewer moving parts on the most
+  // security-critical path in the codebase.
+  const secretKey = collectSeed(32);
+  return { publicKey: ed25519PublicFromSeed(secretKey), secretKey };
 }
 
 /** Derive the public key from a 32-byte seed. */

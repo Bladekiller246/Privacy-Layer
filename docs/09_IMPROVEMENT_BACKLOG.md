@@ -25,7 +25,7 @@ Worth stating plainly, because the backlog only makes sense against it:
 
 | Area | Real today | Not there yet |
 |---|---|---|
-| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts — no runtime deps, 184 tests green | BBS+ unlinkability |
+| Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts, multi-source entropy on the key path — no runtime deps, 199 tests green | BBS+ unlinkability |
 | Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI; `age_gte` range-checked and fuzzed to a verdict | `set_membership` has no TS caller and has never been fuzzed to completion; Picus not wired |
 | Services | Issuer, consent, registry — all three run, authenticated admin writes, hardened HTTP surface ([`service-hardening`](../packages/service-hardening/), 15 tests) | **No persistence** |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
@@ -83,6 +83,11 @@ or drop it to "experimental" in the package README table so the CI cost is an
 explicit choice.
 
 ### 2.4 The wallet's hardware guarantees are an interface
+
+Now also the only thing standing between the wallet and the Coldcard failure
+mode: React Native has no `node:crypto`, so a shipped build must register a real
+entropy source ([Fix 9](07_SECURITY_FIXES.md)) — which is the same native module
+this item is about.
 
 `SecureKeystore.ts` is a well-specified TypeScript interface plus a note saying
 "wire this to react-native-keychain / a StrongBox module". Threat-model items
