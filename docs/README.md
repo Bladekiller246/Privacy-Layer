@@ -18,6 +18,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 | [08_AGE_AND_LOGIN_IDENTITY.md](08_AGE_AND_LOGIN_IDENTITY.md) | Deep-dive report on the two headline use cases: age verification and decentralized login |
 | [09_IMPROVEMENT_BACKLOG.md](09_IMPROVEMENT_BACKLOG.md) | **What's missing or wrong in the code right now** — prioritized backlog of what to implement, what to change, and what's merely worth improving |
 | [10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) | Design (not yet code) for "I got a new phone": why the key is never transferred, the four recovery anchors, recovery policies + rotation statements, and the attacks they must survive |
+| [11_ROADMAP.md](11_ROADMAP.md) | **What to build next and in what order** — the dependency graph between remaining items, the decisions still unmade, the standing rules earned from things that went wrong, and a prompt for resuming this work in a fresh session |
 
 ## The five headline corrections from the deck
 
@@ -30,6 +31,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 ## Reading order
 
 New to the project → **00** → 02.
+Picking up development → **09** (what is broken) → **11** (what order to fix it in).
 Product/architecture review → 02 → 05 → 01.
 Security review → 04 → 02.
 Academic grounding / KLEOS submission → 03.
