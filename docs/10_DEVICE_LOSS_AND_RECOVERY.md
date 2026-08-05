@@ -13,6 +13,8 @@
 > encrypted backup (Phase 4). Phase 1 computes and returns `effectiveAt`; no
 > component yet waits for it. See §8.
 >
+> Phases 2-4 are sequenced in [11_ROADMAP](11_ROADMAP.md) Phase C.
+>
 > It extends [02_ARCHITECTURE §7](02_ARCHITECTURE.md) ("Key management &
 > recovery"), which covers credential recovery but not the harder half — see §1.
 
