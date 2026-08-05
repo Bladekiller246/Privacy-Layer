@@ -33,10 +33,27 @@ import express from "express";
 import { hardenApp, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
 import { MerkleLog, hexToBytes, verifyInclusion, type InclusionProof } from "@privacylayer/core";
 import { AnchorClient, anchorClientOptionsFromEnv } from "@privacylayer/anchor-client";
+import { openStorage } from "@privacylayer/storage";
 
 const PORT = Number(process.env.PORT ?? 4002);
+
+/**
+ * DURABILITY (09_IMPROVEMENT_BACKLOG 2.2). The leaves are the evidence trail:
+ * their Merkle root is anchored on-chain, permanently and publicly. Losing
+ * them means the chain still asserts a commitment nobody can produce an
+ * inclusion proof against, and a user's signed consent receipt becomes
+ * unprovable through no fault of theirs — strictly worse than never having
+ * anchored. So they go to disk before the response is sent, and the tree is
+ * rebuilt from them on boot.
+ */
+const storage = openStorage({ service: "consent" });
+const leafStore = storage.log("consent");
+
 const log = new MerkleLog();
-const leaves: Uint8Array[] = [];
+for (const leaf of leafStore.entries()) log.append(leaf);
+if (log.size > 0) {
+  console.log(`[consent-manager] recovered ${log.size} leaves from ${storage.description}; root ${log.root()}`);
+}
 
 const anchorOptions = anchorClientOptionsFromEnv(process.env);
 const anchorClient = anchorOptions ? new AnchorClient(anchorOptions) : undefined;
@@ -63,8 +80,18 @@ app.post("/consent", (req, res) => {
     return res.status(400).json({ error: "leafHex must be a 32-byte hex string (blinded receipt hash)" });
   }
   const leaf = hexToBytes(leafHex);
-  const index = log.append(leaf);
-  leaves.push(leaf);
+
+  // Persist BEFORE acknowledging. If the process dies between these two
+  // lines, the wallet retries and gets a fresh index; if they were the other
+  // way round, we would have handed out an inclusion proof for a leaf that no
+  // longer exists after a crash.
+  const index = leafStore.append(leaf);
+  const treeIndex = log.append(leaf);
+  if (treeIndex !== index) {
+    // The in-memory tree and the durable log must agree on position, because
+    // position is part of what the anchored root commits to.
+    throw new Error(`consent log desynchronised: durable index ${index}, tree index ${treeIndex}`);
+  }
   return res.json({ index, root: log.root(), proof: log.proof(index) });
 });
 

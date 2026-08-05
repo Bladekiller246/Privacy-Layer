@@ -1,0 +1,22 @@
+{
+  "name": "@privacylayer/storage",
+  "version": "0.1.0",
+  "description": "Durable state for the PrivacyLayer services: an append-only log for the consent transparency tree and a key/value store for issuer and registry state. Built on node:sqlite, so zero runtime dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@privacylayer/core": "*"
+  }
+}
