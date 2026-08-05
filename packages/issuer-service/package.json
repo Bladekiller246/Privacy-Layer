@@ -19,7 +19,8 @@
   "dependencies": {
     "@privacylayer/core": "*",
     "express": "^5.2.1",
-    "@privacylayer/service-hardening": "*"
+    "@privacylayer/service-hardening": "*",
+    "@privacylayer/storage": "*"
   },
   "devDependencies": {
     "@types/express": "^5.0.6"

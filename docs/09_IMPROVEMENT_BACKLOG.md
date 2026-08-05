@@ -27,7 +27,7 @@ Worth stating plainly, because the backlog only makes sense against it:
 |---|---|---|
 | Credential core | Ed25519 + JCS Data Integrity, selective disclosure, Merkle log, status lists, consent receipts, multi-source entropy on the key path — no runtime deps, 199 tests green | BBS+ unlinkability |
 | Circuits | `age_gte` + `set_membership` compile, ceremony + live Groth16 prove/verify round trip in CI; `age_gte` range-checked and fuzzed to a verdict | `set_membership` has no TS caller and has never been fuzzed to completion; Picus not wired |
-| Services | Issuer, consent, registry — all three run, authenticated admin writes, hardened HTTP surface ([`service-hardening`](../packages/service-hardening/), 15 tests) | **No persistence** |
+| Services | Issuer, consent, registry — all three run, authenticated admin writes, hardened HTTP surface, durable state ([`storage`](../packages/storage/), SQLite via `node:sqlite`) | Offers are deliberately not persisted (they carry raw claims) |
 | Contracts | `PrivacyLayerAnchor.sol` + Foundry tests + deploy script | KMS signer, deployment runbook |
 | Wallet | `walletCore.ts` logic is tested; RN screens exist | Native keystore module, attestation, native proving |
 | Recovery | Multi-device accounts, recovery policies, rotation by device / offline key / m-of-n guardians ([`core/src/recovery/`](../packages/core/src/recovery/), 28 tests) | The delay/notification state machine that would *enforce* the veto window; offline mnemonic; encrypted backup — [10_DEVICE_LOSS_AND_RECOVERY](10_DEVICE_LOSS_AND_RECOVERY.md) Phases 2–4 |
@@ -39,9 +39,8 @@ Worth stating plainly, because the backlog only makes sense against it:
 | # | Item | Where | Effort |
 |---|---|---|---|
 | 2.1 | BBS+ (`bbs-2023`) unlinkable rail | [`core/src/vc/dataIntegrity.ts`](../packages/core/src/vc/dataIntegrity.ts) | L |
-| 2.2 | Durable storage for all three services | [`consent-manager`](../packages/consent-manager/src/server.ts), [`issuer-service`](../packages/issuer-service/src/issuer.ts) | M |
-| 2.3 | Wire `set_membership` to TypeScript, or label it experimental | [`circuits/src/`](../packages/circuits/src/) | M |
-| 2.4 | Native secure keystore + issuer-side attestation check | [`wallet/app/native/SecureKeystore.ts`](../apps/wallet/app/native/SecureKeystore.ts) | L |
+| 2.2 | Wire `set_membership` to TypeScript, or label it experimental | [`circuits/src/`](../packages/circuits/src/) | M |
+| 2.3 | Native secure keystore + issuer-side attestation check | [`wallet/app/native/SecureKeystore.ts`](../apps/wallet/app/native/SecureKeystore.ts) | L |
 
 ### 2.1 BBS+ is the documented production default and does not exist
 
@@ -58,22 +57,7 @@ presentation code choosing a suite. Nothing else has to move.
 Interim, if BBS+ won't land soon: say so in the README status line instead of
 describing it as the default.
 
-### 2.2 Every service loses everything on restart
-
-`consent-manager/src/server.ts:38` is `const leaves: Uint8Array[] = []`; the
-issuer keeps `statusList`, `offers`, and `issuedIndex` in instance fields
-(`issuer.ts:58-62`). Consequences that matter beyond "it's a demo":
-
-- A restart **empties the transparency log** while the anchored Merkle root stays on-chain forever → previously anchored roots become unprovable, which is worse than never anchoring.
-- A restart **resets the status list**, so revocations silently disappear. Revocation that forgets is a security bug, not a persistence gap.
-
-Needs: a storage interface + one real backend (SQLite or Postgres), log
-reconstruction on boot, and a test that kills and restarts the service and
-proves an earlier inclusion proof still verifies against the anchored root.
-`ISSUER_SEED` already set the precedent of failing loudly in production
-(`issuer.ts:183`) — do the same when no durable store is configured.
-
-### 2.3 `set_membership` is fuzzed, compiled, ceremonied — and unreachable
+### 2.2 `set_membership` is fuzzed, compiled, ceremonied — and unreachable
 
 4863 constraints get built, phase-2'd and mutation-fuzzed on every CI run, and no
 TypeScript anywhere constructs a witness for it (`ageReference.ts` mentions it
@@ -82,7 +66,7 @@ and a `verifier-sdk` predicate mirroring [`agePredicate.ts`](../packages/verifie
 or drop it to "experimental" in the package README table so the CI cost is an
 explicit choice.
 
-### 2.4 The wallet's hardware guarantees are an interface
+### 2.3 The wallet's hardware guarantees are an interface
 
 Now also the only thing standing between the wallet and the Coldcard failure
 mode: React Native has no `node:crypto`, so a shipped build must register a real
@@ -193,9 +177,9 @@ code. Drift happened three times already; a checklist beats good intentions.
 ## 5. Suggested order
 
 1. ~~Cheap and high-value: HTTP hardening, artifact hashes, pinned fuzzer + actions, stale claims.~~ **Done.**
-2. **Next:** 2.2 (persistence) — everything about revocation and transparency is theatre until state survives a restart.
+2. ~~Persistence — everything about revocation and transparency is theatre until state survives a restart.~~ **Done.**
 3. **Then:** 3.3 + 3.2 (SAST in, gates honest), 3.5 (Picus) — completes the SDLC table for real.
-4. **The big rocks, pick by audience:** 2.1 (BBS+) if the pitch is privacy/unlinkability; 2.4 + native proving if the pitch is a shippable wallet; 2.3 if `set_membership` is part of the story at all.
+4. **The big rocks, pick by audience:** 2.1 (BBS+) if the pitch is privacy/unlinkability; 2.3 + native proving if the pitch is a shippable wallet; 2.2 if `set_membership` is part of the story at all.
 5. **Ongoing:** P2 testing depth, and the status matrix so §3.6 never recurs.
 
 ---

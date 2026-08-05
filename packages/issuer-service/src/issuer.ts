@@ -3,6 +3,7 @@
  * and unit tests). In production the `issuerSeed` is an HSM/KMS handle, never a
  * raw seed in process memory (04_SECURITY_HARDENING V10).
  */
+import type { KeyValueStore } from "@privacylayer/storage";
 import {
   createHolderKey,
   holderKeyFromSeed,
@@ -11,6 +12,8 @@ import {
   issueCredential,
   BitstringStatusList,
   randomSalt,
+  sha256Hex,
+  utf8,
   hexToBytes,
   type Json,
   type IssuedCredential,
@@ -26,6 +29,14 @@ export interface IssuerConfig {
   statusListId?: string;
   /** 32-byte seed; omit to generate an ephemeral dev key */
   issuerSeed?: Uint8Array;
+  /**
+   * Durable state (09_IMPROVEMENT_BACKLOG 2.2). Omit and the issuer keeps its
+   * status list in memory, which means every revocation is forgotten on
+   * restart — a revoked credential silently becoming valid again is a
+   * security failure, not a missing feature. `openStorage` refuses to hand
+   * this service ephemeral storage in production.
+   */
+  store?: KeyValueStore;
   /**
    * DID method for this issuer's identity (Fix 3).
    *   "key" (default) — self-generated did:key. Anyone can mint one, so the
@@ -55,11 +66,28 @@ export class IssuerService {
   readonly name: string;
   private readonly baseUrl: string;
   private readonly statusListId: string;
-  private readonly statusList = new BitstringStatusList();
+  private statusList = new BitstringStatusList();
   private nextStatusIndex = 0;
+  /**
+   * Offers are DELIBERATELY NOT PERSISTED. They carry the raw claims until
+   * redeemed, and writing them to disk would turn a transient buffer into a
+   * standing store of personal data — the exact thing the zero-server-side-PII
+   * invariant exists to prevent. The cost is that a restart invalidates
+   * unredeemed offers and the holder requests a new one, which fails closed.
+   */
   private readonly offers = new Map<string, CredentialOffer>();
-  /** statusListIndex -> holder DID that received it (issuer-side bookkeeping only) */
+  /**
+   * statusListIndex -> SALTED HASH of the holder DID.
+   *
+   * The plaintext DID would make this a durable linkage table: anyone holding
+   * it could turn the public revocation bitstring into "this named holder's
+   * credential was revoked", which is precisely the correlation the status
+   * list is designed to prevent. The hash keeps the bookkeeping checkable
+   * without making it enumerable.
+   */
   private readonly issuedIndex = new Map<number, string>();
+  private readonly store: KeyValueStore | undefined;
+  private issuedSalt: string;
 
   constructor(config: IssuerConfig) {
     const method = config.didMethod ?? "key";
@@ -79,6 +107,40 @@ export class IssuerService {
     this.name = config.name;
     this.baseUrl = config.baseUrl.replace(/\/$/, "");
     this.statusListId = config.statusListId ?? "1";
+
+    // Restore durable state. Revocations and the issuance counter MUST come
+    // back: a forgotten revocation tells verifiers a withdrawn credential is
+    // still good, and a rewound counter reissues status slots that already
+    // belong to somebody else.
+    this.store = config.store;
+    this.issuedSalt = this.store?.get("issued:salt") ?? randomSalt(16);
+    if (this.store && !this.store.get("issued:salt")) this.store.set("issued:salt", this.issuedSalt);
+
+    const encoded = this.store?.get("status:list");
+    if (encoded) this.statusList = BitstringStatusList.fromEncoded(encoded);
+    const nextIndex = this.store?.get("status:nextIndex");
+    if (nextIndex !== undefined) {
+      const parsed = Number(nextIndex);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        throw new Error(`corrupt issuance counter in storage: ${JSON.stringify(nextIndex)}`);
+      }
+      this.nextStatusIndex = parsed;
+    }
+    for (const [k, v] of this.store?.entries() ?? []) {
+      if (k.startsWith("issued:idx:")) this.issuedIndex.set(Number(k.slice("issued:idx:".length)), v);
+    }
+  }
+
+  /** Rows survive a restart only if they are written when they change. */
+  private persistStatus(): void {
+    if (!this.store) return;
+    this.store.set("status:list", this.statusList.encode());
+    this.store.set("status:nextIndex", String(this.nextStatusIndex));
+  }
+
+  /** How many credentials this issuer has handed out — restored across restarts. */
+  get issuedCount(): number {
+    return this.nextStatusIndex;
   }
 
   get did(): string {
@@ -129,16 +191,21 @@ export class IssuerService {
     });
 
     offer.claimed = true;
-    this.issuedIndex.set(index, holderDid);
+    const holderRef = sha256Hex(utf8(`${this.issuedSalt}:${holderDid}`));
+    this.issuedIndex.set(index, holderRef);
+    this.store?.set(`issued:idx:${index}`, holderRef);
+    this.persistStatus();
     return issued;
   }
 
   revoke(index: number): void {
     this.statusList.set(index, true);
+    this.persistStatus();
   }
 
   unrevoke(index: number): void {
     this.statusList.set(index, false);
+    this.persistStatus();
   }
 
   /** Encoded (gzip+base64url) status list, served via CDN in production. */

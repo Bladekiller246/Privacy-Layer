@@ -2,7 +2,7 @@
   "name": "privacy-layer",
   "version": "0.1.0",
   "private": true,
-  "description": "PrivacyLayer \u2014 user-owned self-sovereign identity: unlinkable selective disclosure, zero-knowledge predicate proofs, DPDP Act 2023-native consent. Zero server-side PII by construction.",
+  "description": "PrivacyLayer — user-owned self-sovereign identity: unlinkable selective disclosure, zero-knowledge predicate proofs, DPDP Act 2023-native consent. Zero server-side PII by construction.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -18,13 +18,14 @@
     "packages/circuits",
     "packages/anchor-client",
     "packages/service-hardening",
+    "packages/storage",
     "apps/wallet",
     "apps/demo-web"
   ],
   "scripts": {
     "check:lockfile": "node scripts/check-lockfile.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty",
-    "test": "node --import tsx --test \"packages/core/test/**/*.test.ts\" \"packages/verifier-sdk/test/**/*.test.ts\" \"packages/login-sdk/test/**/*.test.ts\" \"packages/circuits/test/**/*.test.ts\" \"packages/trust-registry/test/**/*.test.ts\" \"packages/issuer-service/test/**/*.test.ts\" \"packages/consent-manager/test/**/*.test.ts\" \"packages/anchor-client/test/**/*.test.ts\" \"packages/service-hardening/test/**/*.test.ts\" \"apps/wallet/test/**/*.test.ts\"",
+    "test": "node --import tsx --test \"packages/core/test/**/*.test.ts\" \"packages/verifier-sdk/test/**/*.test.ts\" \"packages/login-sdk/test/**/*.test.ts\" \"packages/circuits/test/**/*.test.ts\" \"packages/trust-registry/test/**/*.test.ts\" \"packages/issuer-service/test/**/*.test.ts\" \"packages/consent-manager/test/**/*.test.ts\" \"packages/anchor-client/test/**/*.test.ts\" \"packages/service-hardening/test/**/*.test.ts\" \"packages/storage/test/**/*.test.ts\" \"apps/wallet/test/**/*.test.ts\"",
     "demo": "node --import tsx scripts/e2e-demo.ts",
     "demo:web": "node --import tsx apps/demo-web/src/server.ts",
     "issuer": "node --import tsx packages/issuer-service/src/server.ts",

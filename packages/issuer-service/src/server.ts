@@ -26,6 +26,7 @@
  */
 import express from "express";
 import { hardenApp, adminRateLimit, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
+import { openStorage } from "@privacylayer/storage";
 import { secretsMatch } from "@privacylayer/core";
 import { IssuerService, resolveIssuerSeed } from "./issuer.js";
 
@@ -33,6 +34,7 @@ const PORT = Number(process.env.PORT ?? 4001);
 const BASE_URL = process.env.BASE_URL ?? `http://localhost:${PORT}`;
 
 // Persistent signing identity. Throws in production if ISSUER_SEED is unset.
+const storage = openStorage({ service: "issuer" });
 const issuerSeed = resolveIssuerSeed(process.env);
 if (!issuerSeed) {
   console.warn(
@@ -50,6 +52,8 @@ if (didMethod === "web" && !didWebAuthority) {
 
 const issuer = new IssuerService({
   name: process.env.ISSUER_NAME ?? "KJ Somaiya (dev)",
+  // Revocations and the issuance counter must outlive the process.
+  store: storage.kv("issuer"),
   baseUrl: BASE_URL,
   ...(issuerSeed ? { issuerSeed } : {}),
   ...(didMethod === "web" ? { didMethod: "web" as const, didWebAuthority: didWebAuthority! } : {}),

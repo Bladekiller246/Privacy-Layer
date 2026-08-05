@@ -21,8 +21,11 @@
  */
 import express from "express";
 import { hardenApp, adminRateLimit, notFound, errorHandler, applyServerTimeouts } from "@privacylayer/service-hardening";
+import { openStorage } from "@privacylayer/storage";
 import {
   createHolderKey,
+  holderKeyFromSeed,
+  hexToBytes,
   canonicalize,
   utf8,
   sha256Hex,
@@ -48,7 +51,48 @@ interface Snapshot {
 }
 
 const PORT = Number(process.env.PORT ?? 4003);
-const registryKey = createHolderKey(); // in prod: did:webvh domain key in KMS
+const storage = openStorage({ service: "registry" });
+const store = storage.kv("registry");
+
+/**
+ * PERSISTENT REGISTRY IDENTITY.
+ *
+ * This used to be `createHolderKey()` — a fresh key on every boot. Persisting
+ * the snapshot without persisting the key would have been pointless: the
+ * registry's DID would change on restart, every cached snapshot signature
+ * verifiers hold would stop verifying, and the version hash anchored on-chain
+ * would no longer correspond to anything checkable. Exactly the bug Fix 4
+ * closed for the issuer, in the component whose entire job is being the thing
+ * everyone else trusts.
+ *
+ * Same shape as ISSUER_SEED: a valid seed is used, a malformed one throws, and
+ * production without one throws rather than silently regenerating.
+ */
+function resolveRegistrySeed(env: NodeJS.ProcessEnv = process.env): Uint8Array | undefined {
+  const hex = (env.REGISTRY_SEED ?? "").trim();
+  if (hex) {
+    if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
+      throw new Error("REGISTRY_SEED must be exactly 64 hex characters (a 32-byte seed)");
+    }
+    return hexToBytes(hex);
+  }
+  if (env.NODE_ENV === "production") {
+    throw new Error(
+      "REGISTRY_SEED is required in production: an ephemeral key changes the registry DID on every restart, " +
+        "invalidating every snapshot signature verifiers have cached and orphaning the on-chain version hash",
+    );
+  }
+  return undefined;
+}
+
+const registrySeed = resolveRegistrySeed();
+if (!registrySeed) {
+  console.warn(
+    "[trust-registry] WARNING: no REGISTRY_SEED set — using an EPHEMERAL key. " +
+      "The registry DID will change on restart and every cached snapshot signature will stop verifying.",
+  );
+}
+const registryKey = registrySeed ? holderKeyFromSeed(registrySeed) : createHolderKey();
 
 /**
  * Registry writes are the trust root of the whole system: whoever can call
@@ -100,11 +144,24 @@ function anchorInBackground(version: number, versionHashHex: string): void {
   );
 }
 
-const snapshot: Snapshot = {
-  version: 1,
-  updated: new Date().toISOString(),
-  entries: [],
-};
+const snapshot: Snapshot = restoreSnapshot();
+
+function restoreSnapshot(): Snapshot {
+  const raw = store.get("snapshot");
+  if (!raw) return { version: 1, updated: new Date().toISOString(), entries: [] };
+  const parsed = JSON.parse(raw) as Snapshot;
+  console.log(`[trust-registry] recovered version ${parsed.version} with ${parsed.entries.length} entries from ${storage.description}`);
+  return parsed;
+}
+
+/**
+ * Persist before responding. The version number is monotonic and the anchor
+ * contract rejects rollbacks, so a version that exists on-chain but not on
+ * disk would leave the registry unable to ever publish that version again.
+ */
+function persistSnapshot(): void {
+  store.set("snapshot", JSON.stringify(snapshot));
+}
 
 function signSnapshot(): { snapshot: Snapshot; proofValue: string; registryDid: string; versionHash: string } {
   const bytes = utf8(canonicalize(snapshot as unknown as Json));
@@ -167,6 +224,7 @@ app.post("/admin/entry", adminLimiter, requireAdmin, (req, res) => {
 
   snapshot.version += 1; // monotonic — anchor contract rejects rollbacks
   snapshot.updated = new Date().toISOString();
+  persistSnapshot();
   const signed = signSnapshot();
   anchorInBackground(snapshot.version, signed.versionHash);
   return res.json(signed);
