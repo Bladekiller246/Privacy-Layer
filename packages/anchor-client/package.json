@@ -1,7 +1,7 @@
 {
   "name": "@privacylayer/anchor-client",
   "version": "0.1.0",
-  "description": "Thin ethers.js client for PrivacyLayerAnchor.sol — the ONLY on-chain component of PrivacyLayer (32-byte commitments only, never per-user data). Wraps updateTrustRegistry, anchorConsentRoot, pinCircuitVkey.",
+  "description": "Thin ethers.js client for PrivacyLayerAnchor.sol \u2014 the ONLY on-chain component of PrivacyLayer (32-byte commitments only, never per-user data). Wraps updateTrustRegistry, anchorConsentRoot, pinCircuitVkey.",
   "type": "module",
   "license": "MIT",
   "private": true,
@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@privacylayer/circuits": "*",
-    "solc": "0.8.24",
+    "solc": "0.8.36",
     "ganache": "^7.9.2"
   },
   "scripts": {
