@@ -813,7 +813,7 @@ Compare environment variables. `docker compose config` shows the resolved values
 (with secrets — don't paste that anywhere).
 
 **`npm` commands fail on your local machine with a path error**
-The `&` in `D:\Deven\1_Hackathon&proj\`. See [`../MEMORY.md`](../MEMORY.md) §5.0.
+An `&` in the repository's absolute path. See [`../MEMORY.md`](../MEMORY.md) §5.0.
 Unrelated to deployment, but it will confuse you at the worst moment.
 
 ---

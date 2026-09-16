@@ -78,16 +78,16 @@ Nine tasks. All small. Together they close every known-broken thing.
 
 ### 3.1 Rename the project folder ⚠️ **do this first**
 
-**What:** Remove the `&` from `D:\Deven\1_Hackathon&proj\`.
+**What:** Remove the `&` from the repository's absolute path.
 **Why:** Every `npm run` script and every native module build fails under this
 path — `cmd.exe` splits the path at `&`. See [`../MEMORY.md`](../MEMORY.md) §5.0.
 **How:**
 ```powershell
-Rename-Item "D:\Deven\1_Hackathon&proj" "1_Hackathon_proj"
+Rename-Item "<parent>\my&folder" "my_folder"   # remove the & from the path
 ```
 Then reinstall normally (no `--ignore-scripts` needed):
 ```bash
-cd "D:/Deven/1_Hackathon_proj/Privacy-Layer" && npm install
+cd /path/to/Privacy-Layer && npm install
 ```
 **Done when:** `npm run typecheck && npm test && npm run demo` all work verbatim
 as README.md documents them.
