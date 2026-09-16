@@ -7,6 +7,7 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 
 | Doc | Contents |
 |---|---|
+| [STATUS.md](STATUS.md) | **Machine-checked** table of what is built vs designed. `packages/core/test/status.test.ts` fails the build if a ✅ row cites a test that does not exist |
 | [00_PROJECT_OVERVIEW.md](00_PROJECT_OVERVIEW.md) | **Start here.** What the project is, the problem it solves, why the obvious fixes fail, the problem stated precisely, what is built and what is not — plus a glossary |
 | [01_IMPLEMENTATION_PLAN.md](01_IMPLEMENTATION_PLAN.md) | 24-week production plan: phases, milestones, security gates, risk register, team |
 | [02_ARCHITECTURE.md](02_ARCHITECTURE.md) | Improved architecture: dual-rail credentials (BBS+ + Groth16 predicates), OpenID4VC flows, off-chain consent transparency log, key management & recovery — with diagrams and a change-log vs. the deck |
@@ -19,6 +20,11 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 | [09_IMPROVEMENT_BACKLOG.md](09_IMPROVEMENT_BACKLOG.md) | **What's missing or wrong in the code right now** — prioritized backlog of what to implement, what to change, and what's merely worth improving |
 | [10_DEVICE_LOSS_AND_RECOVERY.md](10_DEVICE_LOSS_AND_RECOVERY.md) | Design (not yet code) for "I got a new phone": why the key is never transferred, the four recovery anchors, recovery policies + rotation statements, and the attacks they must survive |
 | [11_ROADMAP.md](11_ROADMAP.md) | **What to build next and in what order** — the dependency graph between remaining items, the decisions still unmade, the standing rules earned from things that went wrong, and a prompt for resuming this work in a fresh session |
+| [SIH_26125_ANALYSIS.md](SIH_26125_ANALYSIS.md) | Analysis of SIH PS 26125 (BEL — blockchain identity/access/asset platform): the approach, the alternatives, and how PrivacyLayer's on-chain philosophy differs |
+| [12_FUTURE_UPGRADE_PLAN.md](12_FUTURE_UPGRADE_PLAN.md) | **Start here for the next phase.** Verified audit of what is actually built (MEMORY.md is stale in 3 places), the strategic reframe from standalone product to integration layer, the tech-stack decision, a four-tier plan with gates, and the open decisions that need a human |
+| [13_INTEGRATION_ARCHITECTURE.md](13_INTEGRATION_ARCHITECTURE.md) | **How this plugs into systems that already exist** — the OIDC bridge, the browser Digital Credentials API, Aadhaar/DigiLocker and the DPDP 2027 deadline, why email is a single point of failure, the cloud-data question, the air-gapped enterprise profile, and where blockchain actually belongs |
+| [14_CREDENTIAL_CARRIER_AND_RECOVERY.md](14_CREDENTIAL_CARRIER_AND_RECOVERY.md) | **NFT, blockchain, or a card?** How Tangem works and what transfers to credentials, the carrier option space, why NFT-as-identity fails, the phone-primary/card-as-recovery-root design, and the complete loss/theft/transfer/death matrix |
+| [15_IMPLEMENTATION_TASKS.md](15_IMPLEMENTATION_TASKS.md) | **The execution runbook** — atomic, pre-decided tasks with exact files, specs, verification commands and risk markers; hand this to an implementing agent. Includes the real test baseline and the environment traps |
 
 ## The five headline corrections from the deck
 
@@ -32,6 +38,8 @@ This documentation set supersedes the pitch-deck architecture (`privacylayer.pdf
 
 New to the project → **00** → 02.
 Picking up development → **09** (what is broken) → **11** (what order to fix it in).
+Planning the next phase / integration work → **12** → **13** → **14**.
+Actually implementing it → **15** (read its §0 first).
 Product/architecture review → 02 → 05 → 01.
 Security review → 04 → 02.
 Academic grounding / KLEOS submission → 03.

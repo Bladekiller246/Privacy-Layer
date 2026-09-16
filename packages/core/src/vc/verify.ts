@@ -5,7 +5,7 @@
  */
 import type { Json } from "../crypto/canonicalize.js";
 import { verifyProof } from "./dataIntegrity.js";
-import { decodeDidKey } from "../did/didKey.js";
+import { decodeDidKeyWithCurve } from "../did/didKey.js";
 import type { VerifiableCredential } from "./types.js";
 
 export interface VerifyCredentialResult {
@@ -54,7 +54,10 @@ export function verifyCredential(
     issuerKey = options.issuerPublicKey;
   } else if (credential.issuer.startsWith("did:key:z")) {
     try {
-      issuerKey = decodeDidKey(credential.issuer);
+      // Curve-aware: a did:key issuer may be ed25519 or P-256. verifyProof
+      // then enforces that the key size matches the proof's cryptosuite, so a
+      // key of the wrong curve is rejected rather than silently mis-verified.
+      issuerKey = decodeDidKeyWithCurve(credential.issuer).publicKey;
     } catch (e) {
       return { verified: false, reason: `cannot resolve issuer key: ${(e as Error).message}` };
     }

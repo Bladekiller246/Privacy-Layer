@@ -41,4 +41,6 @@ Thumbs.db
 
 # Local data stores
 data/
+.data/
+# runtime state + dev seeds (STORAGE_PATH default in RUN_VERIFY.md)
 *.sqlite

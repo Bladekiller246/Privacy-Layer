@@ -174,6 +174,12 @@ export interface PolicyUpdateResult extends VerifyResult {
   effectiveAt?: string;
   /** true when the change removes a device or alters the recovery anchors */
   sensitive?: boolean;
+  /**
+   * true when the change only REMOVES recovery authority (revoking a lost
+   * recovery key or guardian). Such updates apply immediately — see
+   * `strictlyReducesRecoveryAuthority`.
+   */
+  strengthening?: boolean;
 }
 
 /**
@@ -216,10 +222,77 @@ export function verifyPolicyUpdate(
     next.threshold !== current.threshold ||
     JSON.stringify(next.guardians ?? []) !== JSON.stringify(current.guardians ?? []) ||
     next.delayHours !== current.delayHours;
-  const sensitive = removedDevice || anchorsChanged;
+
+  // A change that only ever REMOVES ways to recover this account is applied
+  // immediately, even though it touches the anchors. See
+  // `strictlyReducesRecoveryAuthority` for why that is safe.
+  const strengthening = strictlyReducesRecoveryAuthority(next, current);
+  const sensitive = removedDevice || (anchorsChanged && !strengthening);
 
   const effectiveAt = sensitive
     ? new Date(at.getTime() + current.delayHours * 3600_000).toISOString()
     : at.toISOString();
-  return { verified: true, sensitive, effectiveAt };
+  return { verified: true, sensitive, strengthening, effectiveAt };
+}
+
+/**
+ * Does this update do nothing but take recovery authority AWAY?
+ *
+ * THE PROBLEM THIS SOLVES: the offline recovery key is meant to live on
+ * something physical — a card in a drawer, a second phone (docs/14 §6). When
+ * that object is lost or stolen, the owner needs to revoke it. But removing it
+ * changes the recovery anchors, so under a naive rule the removal is
+ * "sensitive" and waits out `delayHours` — during which the thief holding the
+ * card can start their own recovery. Victim and thief end up in a race, which
+ * is precisely the situation the delay was supposed to prevent.
+ *
+ * WHY IMMEDIATE IS SAFE HERE: `verifyPolicyUpdate` has already established that
+ * this update is signed by a device listed in the CURRENT stored policy. A
+ * thief who holds only the recovery key holds no device key, so they cannot
+ * produce such an update at all. The only party who can is one who already
+ * holds device-level authority — and shrinking the set of things that can
+ * recover the account cannot be used to seize it.
+ *
+ * The asymmetry, stated plainly: **weakening waits, strengthening does not.**
+ *
+ * Every condition below is required, and each one is a way the change could be
+ * an escalation wearing a removal's clothes:
+ *  - no device removed        — removing the owner's other phone is how a thief
+ *                               takes away the ability to veto
+ *  - recoveryKey not SWAPPED  — substituting the attacker's own key is an
+ *                               escalation; only present -> absent counts
+ *  - no guardian added        — adding a confederate is an escalation
+ *  - threshold not lowered    — lowering it makes the remaining guardians
+ *                               easier to use
+ *  - delayHours not lowered   — that is the veto window itself
+ *  - something actually removed — otherwise this is a no-op, not a reduction
+ */
+function strictlyReducesRecoveryAuthority(next: RecoveryPolicy, current: RecoveryPolicy): boolean {
+  // No device may be removed by a fast-path update.
+  if (current.devices.some((d) => !next.devices.includes(d))) return false;
+
+  // The recovery key may be dropped, but never exchanged for a different one.
+  const recoveryKeyRemoved = !!current.recoveryKey && !next.recoveryKey;
+  const recoveryKeyUnchanged = next.recoveryKey === current.recoveryKey;
+  if (!recoveryKeyRemoved && !recoveryKeyUnchanged) return false;
+
+  const currentGuardians = current.guardians ?? [];
+  const nextGuardians = next.guardians ?? [];
+  // No guardian may be added.
+  if (nextGuardians.some((g) => !currentGuardians.includes(g))) return false;
+  const guardiansRemoved = currentGuardians.some((g) => !nextGuardians.includes(g));
+
+  // The bar for guardian recovery may rise, never fall. Dropping guardians
+  // entirely takes `threshold` with them, which is a removal, not a lowering.
+  if (nextGuardians.length > 0) {
+    const currentThreshold = current.threshold ?? Number.POSITIVE_INFINITY;
+    const nextThreshold = next.threshold ?? Number.POSITIVE_INFINITY;
+    if (nextThreshold < currentThreshold) return false;
+  }
+
+  // The veto window may grow, never shrink.
+  if (next.delayHours < current.delayHours) return false;
+
+  // Finally: something must actually have been given up.
+  return recoveryKeyRemoved || guardiansRemoved;
 }

@@ -2,11 +2,11 @@
   "name": "privacy-layer",
   "version": "0.1.0",
   "private": true,
-  "description": "PrivacyLayer — user-owned self-sovereign identity: unlinkable selective disclosure, zero-knowledge predicate proofs, DPDP Act 2023-native consent. Zero server-side PII by construction.",
+  "description": "PrivacyLayer \u2014 user-owned self-sovereign identity: unlinkable selective disclosure, zero-knowledge predicate proofs, DPDP Act 2023-native consent. Zero server-side PII by construction.",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "workspaces": [
     "packages/core",
@@ -19,19 +19,22 @@
     "packages/anchor-client",
     "packages/service-hardening",
     "packages/storage",
+    "packages/oidc-bridge",
     "apps/wallet",
     "apps/demo-web"
   ],
   "scripts": {
     "check:lockfile": "node scripts/check-lockfile.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty",
-    "test": "node --import tsx --test \"packages/core/test/**/*.test.ts\" \"packages/verifier-sdk/test/**/*.test.ts\" \"packages/login-sdk/test/**/*.test.ts\" \"packages/circuits/test/**/*.test.ts\" \"packages/trust-registry/test/**/*.test.ts\" \"packages/issuer-service/test/**/*.test.ts\" \"packages/consent-manager/test/**/*.test.ts\" \"packages/anchor-client/test/**/*.test.ts\" \"packages/service-hardening/test/**/*.test.ts\" \"packages/storage/test/**/*.test.ts\" \"apps/wallet/test/**/*.test.ts\"",
+    "test": "node --import tsx --test \"packages/core/test/**/*.test.ts\" \"packages/verifier-sdk/test/**/*.test.ts\" \"packages/login-sdk/test/**/*.test.ts\" \"packages/circuits/test/**/*.test.ts\" \"packages/trust-registry/test/**/*.test.ts\" \"packages/issuer-service/test/**/*.test.ts\" \"packages/consent-manager/test/**/*.test.ts\" \"packages/anchor-client/test/**/*.test.ts\" \"packages/service-hardening/test/**/*.test.ts\" \"packages/storage/test/**/*.test.ts\" \"packages/oidc-bridge/test/**/*.test.ts\" \"apps/wallet/test/**/*.test.ts\"",
     "demo": "node --import tsx scripts/e2e-demo.ts",
     "demo:web": "node --import tsx apps/demo-web/src/server.ts",
     "issuer": "node --import tsx packages/issuer-service/src/server.ts",
     "consent": "node --import tsx packages/consent-manager/src/server.ts",
     "registry": "node --import tsx packages/trust-registry/src/server.ts",
-    "clean": "tsc -b --clean"
+    "clean": "tsc -b --clean",
+    "demo:bridge": "node --import tsx scripts/bridge-demo.ts",
+    "bridge": "node --import tsx packages/oidc-bridge/src/server.ts"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

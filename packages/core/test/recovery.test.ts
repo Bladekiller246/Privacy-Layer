@@ -388,3 +388,160 @@ test("applying a rotation moves the account and REVOKES the lost device", () => 
   assert.equal(rotated.policyVersion, policy.policyVersion + 1, "old statements cannot be replayed against it");
   assert.equal(rotated.recoveryKey, policy.recoveryKey, "recovery anchors survive the rotation");
 });
+
+// ── Revoking a lost recovery anchor: strengthening applies immediately ───────
+// docs/14 §7.1. Without this asymmetry, revoking a stolen recovery card had to
+// wait out delayHours — during which the thief holding that card could start
+// their own recovery. Victim and thief raced.
+
+test("revoking a lost recovery key applies IMMEDIATELY when a device signs it", () => {
+  const w = world();
+  const current = policyFor(w);
+  const next = policyFor(w, { recoveryKey: undefined, policyVersion: 2 });
+
+  const r = verifyPolicyUpdate(next, current);
+  assert.equal(r.verified, true, r.reason ?? "");
+  assert.equal(r.strengthening, true);
+  assert.equal(r.sensitive, false, "removing an anchor must not wait out the veto window");
+  // effectiveAt is "now", not now + 48h.
+  assert.ok(
+    Date.parse(r.effectiveAt!) - Date.now() < 1000,
+    `expected immediate effect, got ${r.effectiveAt}`,
+  );
+});
+
+test("dropping guardians applies immediately; adding one does not", () => {
+  const w = world();
+  const current = policyFor(w);
+
+  // Remove one guardian, keep the bar at 2 of the remaining 2.
+  const fewer = policyFor(w, {
+    guardians: w.guardians.slice(0, 2).map((g) => g.did),
+    threshold: 2,
+    policyVersion: 2,
+  });
+  const r1 = verifyPolicyUpdate(fewer, current);
+  assert.equal(r1.verified, true, r1.reason ?? "");
+  assert.equal(r1.strengthening, true);
+  assert.equal(r1.sensitive, false);
+
+  // Adding a guardian is an escalation and must still be delayed.
+  const extra = createHolderKey();
+  const more = policyFor(w, {
+    guardians: [...w.guardians.map((g) => g.did), extra.did],
+    threshold: 2,
+    policyVersion: 2,
+  });
+  const r2 = verifyPolicyUpdate(more, current);
+  assert.equal(r2.verified, true, r2.reason ?? "");
+  assert.equal(r2.strengthening, false);
+  assert.equal(r2.sensitive, true, "adding a guardian must wait");
+});
+
+test("a SWAPPED recovery key is still delayed — only removal is fast", () => {
+  // Substituting the attacker's own key is an escalation dressed as a change.
+  const w = world();
+  const attackerKey = createHolderKey();
+  const current = policyFor(w);
+  const swapped = policyFor(w, { recoveryKey: attackerKey.did, policyVersion: 2 });
+
+  const r = verifyPolicyUpdate(swapped, current);
+  assert.equal(r.verified, true, r.reason ?? "");
+  assert.equal(r.strengthening, false);
+  assert.equal(r.sensitive, true);
+  assert.ok(Date.parse(r.effectiveAt!) - Date.now() > 47 * 3600_000);
+});
+
+test("lowering the guardian threshold is never treated as strengthening", () => {
+  const w = world();
+  const current = policyFor(w);
+  // Fewer guardians AND an easier bar — the removal must not smuggle in the
+  // threshold reduction.
+  const next = policyFor(w, {
+    guardians: w.guardians.slice(0, 2).map((g) => g.did),
+    threshold: 1,
+    policyVersion: 2,
+  });
+  const r = verifyPolicyUpdate(next, current);
+  assert.equal(r.strengthening, false);
+  assert.equal(r.sensitive, true);
+});
+
+test("shrinking the veto window is never treated as strengthening", () => {
+  const w = world();
+  const current = policyFor(w);
+  const next = policyFor(w, { recoveryKey: undefined, delayHours: 0, policyVersion: 2 });
+  const r = verifyPolicyUpdate(next, current);
+  assert.equal(r.strengthening, false, "delayHours 48 -> 0 is a weakening");
+  assert.equal(r.sensitive, true);
+  // And the delay applied is the OLD one, so the attacker cannot shorten it.
+  assert.ok(Date.parse(r.effectiveAt!) - Date.now() > 47 * 3600_000);
+});
+
+test("removing a device is still delayed even alongside an anchor removal", () => {
+  // Cutting the owner's other phone out is how a thief removes the veto.
+  const w = world();
+  const current = policyFor(w);
+  const next = policyFor(w, {
+    devices: [w.phone.did],
+    recoveryKey: undefined,
+    policyVersion: 2,
+  });
+  const r = verifyPolicyUpdate(next, current);
+  assert.equal(r.verified, true, r.reason ?? "");
+  assert.equal(r.sensitive, true, "device removal must always wait");
+  assert.ok(Date.parse(r.effectiveAt!) - Date.now() > 47 * 3600_000);
+});
+
+test("a thief holding ONLY the recovery key cannot use the fast path at all", () => {
+  // The whole safety argument: the fast path requires a signature from a device
+  // in the CURRENT policy. The offline key is not a device, so this is rejected
+  // outright rather than merely delayed.
+  const w = world();
+  const current = policyFor(w);
+
+  // Layer 1: the constructor will not even build a policy signed by a
+  // non-device, so the straightforward attempt fails before it starts.
+  assert.throws(
+    () =>
+      createRecoveryPolicy({
+        subject: w.phone.did,
+        devices: [w.phone.did, w.tablet.did],
+        recoveryKey: undefined,
+        delayHours: 48,
+        policyVersion: 2,
+        signer: w.offline.did,
+        signerSeed: w.offline.keyPair.secretKey,
+      }),
+    /signer must be one of `devices`/,
+  );
+
+  // Layer 2: so the thief self-authorises instead — listing their own offline
+  // key as a device. The policy is now internally consistent and correctly
+  // signed, and is STILL rejected, because authority to update comes from the
+  // STORED policy, which has never heard of that device.
+  const forged = createRecoveryPolicy({
+    subject: w.phone.did,
+    devices: [w.phone.did, w.tablet.did, w.offline.did],
+    recoveryKey: undefined,
+    delayHours: 48,
+    policyVersion: 2,
+    signer: w.offline.did,
+    signerSeed: w.offline.keyPair.secretKey,
+  });
+  assert.equal(verifyRecoveryPolicy(forged).verified, true, "forgery is structurally valid");
+
+  const r = verifyPolicyUpdate(forged, current);
+  assert.equal(r.verified, false);
+  assert.match(r.reason ?? "", /not signed by a device authorised in the current policy/);
+});
+
+test("a no-op update is not mistaken for a reduction", () => {
+  const w = world();
+  const current = policyFor(w);
+  const same = policyFor(w, { policyVersion: 2 });
+  const r = verifyPolicyUpdate(same, current);
+  assert.equal(r.verified, true, r.reason ?? "");
+  assert.equal(r.strengthening, false, "nothing was given up");
+  assert.equal(r.sensitive, false, "and nothing changed, so no delay either");
+});

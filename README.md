@@ -13,7 +13,7 @@ built-in crypto with zero runtime dependencies**, plus real ZK circuits, a Solid
 anchor contract, backend services, a verifier SDK, and a mobile-wallet core.
 
 ```
-$ npm test        # 184 tests, real Ed25519 / VC / Merkle / status / replay-protection / recovery
+$ npm test        # 253 tests, real Ed25519 / P-256 / VC / Merkle / status / replay-protection / recovery
 $ npm run demo    # full issuance → selective-disclosure presentation → verify → consent anchoring
 ```
 
@@ -80,7 +80,7 @@ in [`docs/07_SECURITY_FIXES.md`](docs/07_SECURITY_FIXES.md):
 | Groth16 trusted setup unaddressed | ceremony compromise ⇒ forged proofs | Public transcript-verifiable phase-2 ([`ceremony.sh`](packages/circuits/scripts/ceremony.sh)) + pinned vkeys on-chain |
 | Under-constrained circuits | silent claim forgery | nonce/audience bound + bit-constrained paths ([circuits](packages/circuits/circuits)); CI gate: Circomspect+Picus+zkFuzz |
 | Replayable QR presentations | captured proof reused elsewhere | nonce + audience bound into every presentation ([`openid4vp.ts`](packages/core/src/presentation/openid4vp.ts)) — see the replay test |
-| JWT-VC everywhere (linkable) | issuer signature = tracking cookie | Selective disclosure now; BBS+ unlinkable rail is the production default (interface in place) |
+| JWT-VC everywhere (linkable) | issuer signature = tracking cookie | Selective disclosure is built and tested. **BBS+ unlinkability is designed but NOT yet implemented** — the suite-agnostic interface is in place; until it lands the issuer signature is still a correlation handle (see [Status](#status)) |
 | Shamir key reconstruction | recreates the single point of failure | recovery = revoke + re-issue; keys never leave hardware ([`SecureKeystore.ts`](apps/wallet/app/native/SecureKeystore.ts)) |
 | Trust by ledger presence | registry/DNS spoofing | signed, versioned registry, version-hash anchored ([`trust-registry`](packages/trust-registry)); admin writes require an authenticated bearer token and did:web issuer identity binds a name to a domain it must control ([`07_SECURITY_FIXES.md`](docs/07_SECURITY_FIXES.md) Fix 2 / Fix 3) |
 

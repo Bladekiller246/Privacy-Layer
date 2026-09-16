@@ -24,7 +24,14 @@ see the app running on an emulated/real phone.
 
 ## 0. Prerequisites (laptop — required for everything)
 
-- **Node.js ≥ 20** (22 LTS recommended). Check: `node --version`
+- **Node.js ≥ 22** (22 LTS). Check: `node --version`
+
+  > **Node 22 is a hard requirement, not a recommendation.** `packages/storage`
+  > — which holds the consent transparency log and every service's durable
+  > state — uses the built-in `node:sqlite` module, which does not exist before
+  > Node 22. On Node 20 it fails at import with
+  > `ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite`, taking ~20 tests and all three
+  > services down with it. `.nvmrc` pins 22.
 - **npm ≥ 10** (ships with Node). Check: `npm --version`
 - **git**
 

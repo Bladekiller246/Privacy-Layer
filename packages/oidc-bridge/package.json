@@ -1,0 +1,32 @@
+{
+  "name": "@privacylayer/oidc-bridge",
+  "version": "0.1.0",
+  "description": "OIDC bridge: presents PrivacyLayer credential verification to relying parties as an ordinary OpenID Connect provider. Pairwise subject identifiers; stores nothing.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "src/server.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    }
+  },
+  "dependencies": {
+    "@privacylayer/core": "*",
+    "@privacylayer/verifier-sdk": "*",
+    "@privacylayer/service-hardening": "*",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts",
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  }
+}

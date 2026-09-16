@@ -131,7 +131,7 @@ defaults** and **missing authentication**. Eight numbered fixes followed:
 
 ```
 Privacy-Layer/
-├── packages/          10 workspace packages
+├── packages/          12 workspace packages
 ├── apps/              wallet (React Native) + demo-web (browser)
 ├── scripts/           e2e demo, audit PoCs, lockfile check
 ├── docs/              12 design documents (3,927 lines)
@@ -208,6 +208,28 @@ audited binding mechanism.
 
 `issuer-service/src/issuer.ts` holds the transport-agnostic domain logic
 (reused by the demo and tests) + `resolveIssuerSeed`.
+
+### 3.4b `packages/oidc-bridge` — the integration surface (**added 2026-09**)
+
+Makes PrivacyLayer consumable by software that has never heard of it: to a
+relying party it is an ordinary **OpenID Connect provider**, so integrating is
+"add an identity provider" rather than "adopt decentralized identity".
+Design rationale: [`docs/13_INTEGRATION_ARCHITECTURE.md`](docs/13_INTEGRATION_ARCHITECTURE.md) §3.
+
+| File | What it does |
+|---|---|
+| `src/bridge.ts` | Transport-agnostic core: `authorize` → `present` → `token`. Calls `verifier-sdk.verifyPresentation`; **reimplements no verification** |
+| `src/ppid.ts` | **Pairwise** subject identifiers: `HMAC-SHA256(secret, holderDid ‖ 0x00 ‖ clientId)`. The raw DID never reaches an RP, so two RPs cannot correlate a user |
+| `src/jwt.ts` | Minimal EdDSA JWS for the id_token. **`alg` is pinned by the caller**, never read from the token — no `alg:none`, no substitution |
+| `src/store.ts` | In-flight authorizations ONLY — TTL-bounded, single-use, capped. **Deliberately not backed by `packages/storage`**: persistence would turn in-flight state into a record of who signed in where |
+| `src/server.ts` | Express wiring + `hardenApp`. `/userinfo` returns 403 because there is no profile to serve |
+
+**The invariant, and it is tested:** after 100 completed logins the store is
+empty. A bridge that remembered logins would be the surveillance intermediary
+this project exists to remove. **Deploy RP-hosted, never as a shared
+multi-tenant service** (docs/12 §7 lists that as an explicit anti-goal).
+
+---
 
 ### 3.5 `packages/service-hardening` — shared Express hardening (**zero runtime deps**)
 
@@ -318,7 +340,7 @@ per-presentation ever reaches the chain. Only 32-byte commitments.
 
 ### ⚠️ 5.0 CRITICAL — read this first on THIS machine
 
-**The `&` in the folder path `D:\Deven\1_Hackathon&proj\` breaks every `npm run`
+**An `&` anywhere in the repository's absolute path breaks every `npm run`
 script and every native-module build.**
 
 npm generates Windows `.cmd` shims that embed the absolute path and are executed
@@ -327,7 +349,7 @@ in half:
 
 ```
 'proj\Privacy-Layer\node_modules\.bin\' is not recognized as an internal or external command
-Error: Cannot find module 'D:\Deven\typescript\bin\tsc'
+Error: Cannot find module '<path-before-the-&>\typescript\bin\tsc'
 ```
 
 This is **not** a bug in PrivacyLayer. It affects `npm run typecheck`,
@@ -338,7 +360,7 @@ script, in any project placed under this path.
 
 ```powershell
 # Rename the parent folder to remove the '&'
-Rename-Item "D:\Deven\1_Hackathon&proj" "1_Hackathon_proj"
+Rename-Item "<parent>\my&folder" "my_folder"   # remove the & from the path
 # Then everything below works with plain `npm run ...`
 ```
 
@@ -360,7 +382,7 @@ ganache tests are the only thing affected.
 | git | any | `git --version` |
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 npm install --ignore-scripts --no-audit --no-fund     # ~3 min, 482 packages
 ```
 
@@ -372,7 +394,7 @@ npm install --ignore-scripts --no-audit --no-fund     # ~3 min, 482 packages
 ### 5.2 Typecheck the whole monorepo
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 node node_modules/typescript/bin/tsc -p tsconfig.json --pretty
 ```
 Expected: **no output, exit 0**.
@@ -381,7 +403,7 @@ Expected: **no output, exit 0**.
 ### 5.3 Run all 184 unit tests
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 FILES=$(find packages apps -path "*/test/*.test.ts" -not -path "*/node_modules/*" | sort)
 node --import tsx --test $FILES
 ```
@@ -392,7 +414,7 @@ The 14 skips are the ZK-proving tests — they need built circuit artifacts (§5
 ### 5.4 ⭐ Run the end-to-end demo (fastest way to see the whole story)
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 node --import tsx scripts/e2e-demo.ts
 ```
 Wires **every package together in one process, no servers needed**: issuance →
@@ -403,7 +425,7 @@ verification → revocation rejecting the same presentation → age≥18 witness
 ### 5.5 ⭐⭐ Run the browser demo — **THE BEST WAY TO SEE IT RUNNING**
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 node --import tsx apps/demo-web/src/server.ts
 ```
 
@@ -426,7 +448,7 @@ All cryptography runs locally in Node. Nothing leaves the laptop.
 Three terminals (or background them):
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 
 # Terminal 1 — Issuer                       -> http://localhost:4001
 ISSUER_ADMIN_TOKEN=devtoken123 node --import tsx packages/issuer-service/src/server.ts
@@ -484,7 +506,7 @@ Unlocks the 14 skipped tests.
 
 ```bash
 cargo install --git https://github.com/iden3/circom     # once
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer"
+cd /path/to/Privacy-Layer
 bash packages/circuits/scripts/build.sh                 # -> build/*.r1cs, *.wasm
 source packages/circuits/scripts/ptau.sh && ptau_fetch packages/circuits/build/pot.ptau
 bash packages/circuits/scripts/ceremony.sh              # phase-2 -> proving/verification keys
@@ -495,7 +517,7 @@ node --import tsx packages/circuits/scripts/prove.mjs   # real age>=18 proof + v
 
 ```bash
 curl -L https://foundry.paradigm.xyz | bash && foundryup   # once
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer/packages/contracts"
+cd /path/to/Privacy-Layer/packages/contracts
 forge install foundry-rs/forge-std
 forge build && forge test -vvv
 ```
@@ -506,7 +528,7 @@ The wallet's **logic already runs and is tested on the laptop** — it's part of
 §5.3. Android Studio is needed **only** to see the UI on a phone/emulator.
 
 ```bash
-cd "d:/Deven/1_Hackathon&proj/Privacy-Layer/apps/wallet"
+cd /path/to/Privacy-Layer/apps/wallet
 npx create-expo-app@latest . --template blank-typescript   # one-time scaffold
 npx expo install expo-secure-store expo-camera react-native-keychain
 npx expo start        # then scan the QR with Expo Go, or press 'a' / 'i'
@@ -517,6 +539,20 @@ npx expo start        # then scan the QR with Expo Go, or press 'a' / 'i'
 ## 6. Verified run results on this machine
 
 Everything below was **actually executed** on 2026-08-05, Node v20.20.2, npm 10.8.2, Windows 11.
+
+> **Re-verified 2026-09-15 on Node v22.20.0:** `241 tests · 227 pass · 0 fail ·
+> 14 skipped`, typecheck clean, `npm run demo` exit 0.
+>
+> Two environment notes that cost an hour to rediscover:
+> 1. **Node 22 is now required** — `packages/storage` uses `node:sqlite`. On
+>    Node 20, ~20 tests fail with `ERR_UNKNOWN_BUILTIN_MODULE`. Not a code bug.
+> 2. After the folder rename, `node_modules/@privacylayer/*` symlinks still
+>    pointed at a stale pre-rename path, so every cross-package import
+>    failed with `ERR_MODULE_NOT_FOUND`. **Fix: re-run `npm install`.**
+>    (Afterwards check `git diff package-lock.json` — a plain install here adds
+>    ~3,500 extraneous ganache entries; `node scripts/check-lockfile.mjs` catches it.)
+>
+> The 2026-08-05 rows below are kept as the historical record.
 
 | Step | Result |
 |---|---|
@@ -588,9 +624,14 @@ matters**, and gives **the concrete change to make**.
 
 ---
 
-### 7.1 🆕 P0 — The trust registry's signing key is ephemeral
+### 7.1 ✅ FIXED (2026-09) — The trust registry's signing key was ephemeral
 
-**File:** [`packages/trust-registry/src/server.ts:73`](packages/trust-registry/src/server.ts#L73)
+> **Resolved.** `REGISTRY_SEED` is now read, validated as exactly 64 hex chars,
+> and **throws in production** when unset (dev warns loudly and uses an ephemeral
+> key). See [`packages/trust-registry/src/server.ts:72-95`](packages/trust-registry/src/server.ts#L72-L95).
+> The original finding is kept below for the reasoning.
+
+**File (original):** [`packages/trust-registry/src/server.ts:73`](packages/trust-registry/src/server.ts#L73)
 
 ```ts
 const registryKey = createHolderKey(); // in prod: did:webvh domain key in KMS
@@ -623,9 +664,16 @@ own file header as *"the trust root of the whole system."* Two concrete failures
 
 ---
 
-### 7.2 📋 P0 — No persistence anywhere: every service loses everything on restart
+### 7.2 ✅ FIXED (2026-09) — No persistence anywhere
 
-**Files:**
+> **Resolved.** [`packages/storage/`](packages/storage/) provides `AppendOnlyLog`
+> + `KeyValueStore` over `node:sqlite`, with a memory backend for dev.
+> [`open.ts`](packages/storage/src/open.ts) makes a misconfiguration **fatal
+> rather than a silent downgrade**, following the `ISSUER_SEED` precedent.
+> Note this is why the project now requires **Node 22** (`node:sqlite`).
+> The original finding is kept below for the reasoning.
+
+**Files (original):**
 - [`packages/consent-manager/src/server.ts:38`](packages/consent-manager/src/server.ts#L38) — `const log = new MerkleLog()`
 - [`packages/issuer-service/src/issuer.ts:58-64`](packages/issuer-service/src/issuer.ts#L58) — `statusList`, `offers`, `issuedIndex` are instance fields
 - [`packages/trust-registry/src/server.ts:140`](packages/trust-registry/src/server.ts#L140) — `const snapshot: Snapshot = {...}`
@@ -647,6 +695,22 @@ own file header as *"the trust root of the whole system."* Two concrete failures
    the earlier inclusion proof still verifies against the anchored root.
 
 **Effort:** M (2–5 days). **This is the single highest-value item in the whole backlog.**
+
+---
+
+### 7.2b 🆕 Added since this scan — entropy mixing on the key path
+
+**File:** [`packages/core/src/crypto/entropy.ts`](packages/core/src/crypto/entropy.ts)
+
+Key seeds are **mixed from every registered entropy source** rather than taken
+from a single generator, and a **stuck source is fatal** rather than silently
+tolerated. `generateEd25519` and `generateP256` both route through
+`collectSeed()`; fewer than `MIN_ENTROPY_SOURCES` (2) refuses to produce a key
+at all. This is a direct defence against the Coldcard-class failure where one
+source drops off the path while still yielding well-formed keys.
+
+**No action needed** — recorded here because it postdates the original scan and
+is not described anywhere else in this file.
 
 ---
 
@@ -943,7 +1007,7 @@ multi-replica deployments; keep the in-memory one as the default. **Effort: M.**
 3. **Add Docker Compose** for the three services + demo-web, so RUN.md's
    multi-terminal dance becomes `docker compose up`. *(Already in `docs/09` §4.)*
 4. **Add a `RUNNING.md` troubleshooting entry** for the `&`-in-path failure — the
-   error message (`Cannot find module 'D:\Deven\typescript\bin\tsc'`) is deeply
+   error message (`Cannot find module '<path-before-the-&>\typescript\bin\tsc'`) is deeply
    unobvious and will cost the next person an hour.
 
 ---
@@ -1005,8 +1069,8 @@ README.md/RUN.md work verbatim.)*
 
 | # | Item | Pri | Effort | New? |
 |---|---|---|---|---|
-| 7.1 | Registry ephemeral signing key (`REGISTRY_SEED`) | **P0** | S | 🆕 |
-| 7.2 | Persistence for all three services | **P0** | M | 📋 |
+| 7.1 | ~~Registry ephemeral signing key~~ | ✅ **DONE** | S | 🆕 |
+| 7.2 | ~~Persistence for all three services~~ | ✅ **DONE** | M | 📋 |
 | 7.3 | BBS+ unlinkable rail | **P0** | L | 📋 |
 | 7.4 | `set_membership` caller, or label experimental | **P0** | M | 📋 |
 | 7.5 | Native secure keystore + attestation | **P0** | L | 📋 |
@@ -1026,9 +1090,16 @@ README.md/RUN.md work verbatim.)*
 | 7.18 | Coverage, property tests, integration tests | P2 | M | 📋 |
 | 7.19 | Dev experience (rename folder, Node 22, Compose) | P2 | S | 🆕 |
 
-**If you only do three things:** §7.1 (half a day, closes a trust-root hole),
-§7.2 (makes revocation and transparency real rather than theatre), and §7.19.1
-(rename the folder — unblocks every documented command).
+**Status as of 2026-09-15:** §7.1, §7.2 and §7.19.1 (the folder rename) are all
+**done**. Entropy mixing (§7.2b), ECDSA P-256 + `ecdsa-jcs-2019` and a
+machine-checked status matrix ([`docs/STATUS.md`](docs/STATUS.md)) have also
+landed since this scan.
+
+**If you only do three things now:** §7.3 (BBS+ — the last claim the code does
+not back), §7.5 (native keystore — the wallet's hardware story is still an
+interface), and the OIDC bridge from
+[`docs/13_INTEGRATION_ARCHITECTURE.md`](docs/13_INTEGRATION_ARCHITECTURE.md) §3,
+which is the only item that produces a user who is not on the team.
 
 ---
 

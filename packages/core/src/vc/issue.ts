@@ -7,7 +7,7 @@
  * encrypted OpenID4VCI channel and stored on-device only.
  */
 import type { Json } from "../crypto/canonicalize.js";
-import { addProof } from "./dataIntegrity.js";
+import { addProof, type Cryptosuite } from "./dataIntegrity.js";
 import { packSubject, type Disclosure } from "./selectiveDisclosure.js";
 import {
   VC_CONTEXT_V2,
@@ -27,6 +27,8 @@ export interface IssueParams {
   validUntil?: string;
   status?: CredentialStatusRef;
   extraContexts?: (string | Json)[];
+  /** Signature suite. Defaults to `eddsa-jcs-2022`; `ecdsa-jcs-2019` for P-256 issuers. */
+  cryptosuite?: Cryptosuite;
 }
 
 export interface IssuedCredential {
@@ -55,6 +57,7 @@ export function issueCredential(params: IssueParams): IssuedCredential {
     seed: params.issuerSeed,
     verificationMethod: params.issuerVerificationMethod,
     proofPurpose: "assertionMethod",
+    ...(params.cryptosuite ? { cryptosuite: params.cryptosuite } : {}),
   });
 
   return {

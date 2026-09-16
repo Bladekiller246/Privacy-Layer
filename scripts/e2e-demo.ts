@@ -138,4 +138,7 @@ line();
 const list = new BitstringStatusList();
 info(`Status list holds ${list.size.toLocaleString()} entries → checking one credential reveals which? No.`);
 
-line("\n=== demo complete: zero server-side PII, unlinkable, consent-logged ===\n");
+// NOTE: deliberately does NOT claim "unlinkable". That needs BBS+, which is
+// not implemented (docs/STATUS.md). Pairwise DIDs limit correlation, but the
+// issuer signature is still a stable handle across verifiers.
+line("\n=== demo complete: zero server-side PII, pairwise DIDs, consent-logged ===\n");

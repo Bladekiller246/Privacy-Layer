@@ -12,9 +12,39 @@ import { canonicalize, type Json } from "../crypto/canonicalize.js";
 import { sha256 } from "../crypto/hash.js";
 import { concatBytes, base58btcEncode, base58btcDecode, utf8 } from "../crypto/encoding.js";
 import { ed25519Sign, ed25519Verify } from "../crypto/ed25519.js";
+import { p256Sign, p256Verify } from "../crypto/p256.js";
 import type { DataIntegrityProof } from "./types.js";
 
 export const CRYPTOSUITE_EDDSA = "eddsa-jcs-2022";
+/** W3C VC-DI-ECDSA over P-256 with JCS canonicalization. Required by ISO mdoc / HAIP profiles. */
+export const CRYPTOSUITE_ECDSA = "ecdsa-jcs-2019";
+
+export type Cryptosuite = typeof CRYPTOSUITE_EDDSA | typeof CRYPTOSUITE_ECDSA;
+
+/**
+ * The supported suites, and the key sizes they are defined over.
+ *
+ * `publicKeyLength` is enforced at verification time. Both curves take a
+ * 32-byte secret, so without this check an Ed25519 key handed to the ECDSA
+ * branch (or the reverse) would fail deep inside the primitive with a generic
+ * "signature check failed" — true, but useless for diagnosis, and it leaves the
+ * caller unsure whether they hit a forgery or a configuration mistake.
+ */
+const SUITES: Record<
+  Cryptosuite,
+  {
+    publicKeyLength: number;
+    sign(seed: Uint8Array, message: Uint8Array): Uint8Array;
+    verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean;
+  }
+> = {
+  [CRYPTOSUITE_EDDSA]: { publicKeyLength: 32, sign: ed25519Sign, verify: ed25519Verify },
+  [CRYPTOSUITE_ECDSA]: { publicKeyLength: 33, sign: p256Sign, verify: p256Verify },
+};
+
+function isSupportedSuite(name: string): name is Cryptosuite {
+  return Object.prototype.hasOwnProperty.call(SUITES, name);
+}
 
 export interface SignParams {
   seed: Uint8Array;
@@ -23,6 +53,8 @@ export interface SignParams {
   created?: string;
   challenge?: string;
   domain?: string;
+  /** Defaults to `eddsa-jcs-2022`. Ed25519 remains the default rail. */
+  cryptosuite?: Cryptosuite;
 }
 
 function proofConfig(p: DataIntegrityProof): Json {
@@ -42,9 +74,13 @@ function signingInput(document: Json, proof: DataIntegrityProof): Uint8Array {
  * member (or it will be signed over — pass the unsigned document).
  */
 export function addProof(document: Record<string, Json>, params: SignParams): DataIntegrityProof {
+  const cryptosuite = params.cryptosuite ?? CRYPTOSUITE_EDDSA;
+  if (!isSupportedSuite(cryptosuite)) {
+    throw new Error(`unsupported cryptosuite ${cryptosuite}`);
+  }
   const proof: DataIntegrityProof = {
     type: "DataIntegrityProof",
-    cryptosuite: CRYPTOSUITE_EDDSA,
+    cryptosuite,
     created: params.created ?? new Date().toISOString(),
     verificationMethod: params.verificationMethod,
     proofPurpose: params.proofPurpose ?? "assertionMethod",
@@ -52,7 +88,10 @@ export function addProof(document: Record<string, Json>, params: SignParams): Da
     ...(params.challenge ? { challenge: params.challenge } : {}),
     ...(params.domain ? { domain: params.domain } : {}),
   };
-  const signature = ed25519Sign(params.seed, signingInput(document, proof));
+  // `cryptosuite` is part of the proof configuration, which is hashed into the
+  // signing input — so an attacker cannot swap the algorithm on a signed proof
+  // without invalidating the signature.
+  const signature = SUITES[cryptosuite].sign(params.seed, signingInput(document, proof));
   proof.proofValue = `z${base58btcEncode(signature)}`;
   return proof;
 }
@@ -81,14 +120,27 @@ export function verifyProof(
   if (proof.type !== "DataIntegrityProof") {
     return { verified: false, reason: "unsupported proof type" };
   }
-  if (proof.cryptosuite !== CRYPTOSUITE_EDDSA) {
+  if (!isSupportedSuite(proof.cryptosuite)) {
     return { verified: false, reason: `unsupported cryptosuite ${proof.cryptosuite}` };
   }
   if (!proof.proofValue.startsWith("z")) {
     return { verified: false, reason: "proofValue must be z-base58btc multibase" };
   }
 
+  const suite = SUITES[proof.cryptosuite];
+  // Refuse a key that cannot belong to this suite rather than letting the
+  // primitive fail opaquely. Ed25519 keys are 32 bytes; P-256 compressed
+  // points are 33.
+  if (publicKey.length !== suite.publicKeyLength) {
+    return {
+      verified: false,
+      reason:
+        `key is ${publicKey.length} bytes, but ${proof.cryptosuite} requires ` +
+        `${suite.publicKeyLength} — wrong curve for this suite`,
+    };
+  }
+
   const signature = base58btcDecode(proof.proofValue.slice(1));
-  const ok = ed25519Verify(publicKey, signingInput(document, proof), signature);
+  const ok = suite.verify(publicKey, signingInput(document, proof), signature);
   return ok ? { verified: true } : { verified: false, reason: "signature check failed" };
 }
