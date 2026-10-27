@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@privacylayer/circuits": "*",
-    "solc": "0.8.37",
+    "solc": "0.8.38",
     "ganache": "^7.9.2"
   },
   "scripts": {
